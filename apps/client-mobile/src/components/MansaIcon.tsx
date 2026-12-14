@@ -34,6 +34,13 @@ export type MansaIconName =
   | "services"
   | "shield"
   | "sparkle"
+  | "sim"
+  | "bag"
+  | "gift"
+  | "armchair"
+  | "plane"
+  | "fast"
+  | "heart"
   | "ticket"
   | "transfer";
 
@@ -56,25 +63,66 @@ export function MansaIcon({
 
   return (
     <Svg fill="none" height={size} viewBox="0 0 24 24" width={size}>
-      {name === "home" ? (
+      {name === "sim" ? (
+        <Path
+          {...props}
+          d="M7 3h7l4 4v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm2 9h6v5H9zm3 0v5"
+        />
+      ) : name === "bag" ? (
+        <Path
+          {...props}
+          d="M4.5 8.5h15l1 11a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1l1-11ZM8.5 11V7a3.5 3.5 0 0 1 7 0v4"
+        />
+      ) : name === "gift" ? (
+        <Path
+          {...props}
+          d="M4 10h16v4H4zM5.5 14v6h13v-6M12 10v10m0-10c-4.5 0-7-1.6-5.8-3.7C7.6 4 11 6 12 10Zm0 0c4.5 0 7-1.6 5.8-3.7C16.4 4 13 6 12 10Z"
+        />
+      ) : name === "armchair" ? (
+        <Path
+          {...props}
+          d="M6 11V8a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v3M5 11a2 2 0 0 1 2 2v2h10v-2a2 2 0 1 1 4 0v5H3v-5a2 2 0 0 1 2-2Zm0 7v2m14-2v2"
+        />
+      ) : name === "plane" ? (
+        <Path
+          {...props}
+          d="M21 12c0 1-.7 1.5-2 1.5h-4l-4.3 6H8.5l2.4-6H6l-2 2H2.5L4 12l-1.5-3.5H4l2 2h4.9l-2.4-6h2.2l4.3 6h4c1.3 0 2 .5 2 1.5Z"
+        />
+      ) : name === "fast" ? (
+        <Path {...props} d="m5 7 5 5-5 5m7-10 5 5-5 5" />
+      ) : name === "heart" ? (
+        <Path {...props} d="M12 20 4.7 12.8c-5.4-5.4 2-11 7.3-5.7 5.3-5.3 12.7.3 7.3 5.7L12 20Z" />
+      ) : name === "home" ? (
         <>
           <Path {...props} d="m3.5 10 8.5-7 8.5 7" />
           <Path {...props} d="M5.5 9.5V21h13V9.5" />
           <Path {...props} d="M9.5 21v-6h5v6" />
         </>
       ) : name === "savings" ? (
-        <Path {...props} d="M4 13H2v3h3l1 3h3l.6-2h5l.8 2H18l1.5-4A5 5 0 0 0 16 7l-4.5-2v3C7 8 4 9.5 4 13Zm13-1.5h.1M20 12h1.5L22 9" />
+        <Path
+          {...props}
+          d="M4 13H2v3h3l1 3h3l.6-2h5l.8 2H18l1.5-4A5 5 0 0 0 16 7l-4.5-2v3C7 8 4 9.5 4 13Zm13-1.5h.1M20 12h1.5L22 9"
+        />
       ) : name === "target" ? (
         <>
-          <Path {...props} d="M20 12a8 8 0 1 1-8-8m3.3 5.2a4.5 4.5 0 1 1-4-1.6M12 12l8-8m-4 0h4v4" />
+          <Path
+            {...props}
+            d="M20 12a8 8 0 1 1-8-8m3.3 5.2a4.5 4.5 0 1 1-4-1.6M12 12l8-8m-4 0h4v4"
+          />
         </>
       ) : name === "qr" ? (
-        <Path {...props} d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h3v3h3v3h-3M20 14v.1M14 20v.1" />
+        <Path
+          {...props}
+          d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h3v3h3v3h-3M20 14v.1M14 20v.1"
+        />
       ) : name === "send" ? (
         <Path {...props} d="m3.5 10 17-6-5.7 16-3.1-7.9L3.5 10Zm8.2 2.1 8.8-8.1" />
       ) : name === "camera" ? (
         <>
-          <Path {...props} d="M4.5 7h3l1.5-2h6l1.5 2h3A1.5 1.5 0 0 1 21 8.5v10a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5v-10A1.5 1.5 0 0 1 4.5 7Z" />
+          <Path
+            {...props}
+            d="M4.5 7h3l1.5-2h6l1.5 2h3A1.5 1.5 0 0 1 21 8.5v10a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5v-10A1.5 1.5 0 0 1 4.5 7Z"
+          />
           <Circle {...props} cx="12" cy="13" r="3.5" />
         </>
       ) : name === "transfer" ? (

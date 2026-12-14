@@ -72,16 +72,16 @@ const products: readonly {
   icon: MansaIconName;
   destination: MansaPlusDestination;
 }[] = [
-  { title: mansaPlusLabels.FLIGHTS, icon: "send", destination: "FLIGHTS" },
+  { title: mansaPlusLabels.FLIGHTS, icon: "plane", destination: "FLIGHTS" },
   { title: mansaPlusLabels.TRAVEL, icon: "home", destination: "TRAVEL" },
-  { title: "eSIM", icon: "cards", destination: "ESIM" },
-  { title: mansaPlusLabels.PARTNERS, icon: "services", destination: "PARTNERS" },
-  { title: "Cartes cadeaux", icon: "ticket", destination: "GIFT_CARDS" },
-  { title: "Lounges", icon: "globe", destination: "LOUNGES" },
+  { title: "eSIM", icon: "sim", destination: "ESIM" },
+  { title: mansaPlusLabels.PARTNERS, icon: "bag", destination: "PARTNERS" },
+  { title: "Cartes cadeaux", icon: "gift", destination: "GIFT_CARDS" },
+  { title: "Lounges", icon: "armchair", destination: "LOUNGES" },
   { title: "Poche de points", icon: "sparkle", destination: "POINTS_POCKET" },
-  { title: mansaPlusLabels.FAST_TRACK, icon: "chevronRight", destination: "FAST_TRACK" },
+  { title: mansaPlusLabels.FAST_TRACK, icon: "fast", destination: "FAST_TRACK" },
   { title: "Expériences", icon: "calendar", destination: "EXPERIENCES" },
-  { title: "Dons", icon: "target", destination: "DONATIONS" },
+  { title: "Dons", icon: "heart", destination: "DONATIONS" },
   { title: "Événements", icon: "ticket", destination: "EVENTS" },
   { title: "Assurance voyage", icon: "shield", destination: "TRAVEL_INSURANCE" },
 ];
@@ -210,10 +210,9 @@ function PlusLanding({
     ? controls.map((item) => ({
         key: item.id,
         title: item.title,
-        icon: item.iconKey
-          ? iconForKey[item.iconKey]
-          : (products.find((product) => product.destination === item.destination)?.icon ??
-            ("services" as const)),
+        icon:
+          products.find((product) => product.destination === item.destination)?.icon ??
+          (item.iconKey ? iconForKey[item.iconKey] : "services"),
         press: () =>
           item.destination && isActionable(item) ? onNavigate(item.destination) : onOpenItem(item),
       }))

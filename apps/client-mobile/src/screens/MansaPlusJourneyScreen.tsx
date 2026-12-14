@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { GlassActionButton, GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 
@@ -11,6 +11,7 @@ import type { ClientRuntime } from "../api/client-session";
 import { PlusEditorialImage } from "../components/PlusEditorialImage";
 import { DateField } from "../components/DateField";
 import { PlusChoiceField } from "../components/PlusChoiceField";
+import { ClientMotionFrame } from "../components/ClientMotionFrame";
 import { normalizePlusQuery, plusFieldChoices, plusPreview } from "../utils/mansa-plus-preview";
 import { mansaPlusLabels } from "../utils/mansa-plus-labels";
 import { MansaIcon, type MansaIconName } from "../components/MansaIcon";
@@ -291,6 +292,45 @@ const catalogueTitles: Partial<Record<MansaPlusDestination, string>> = {
   POINTS_POCKET: "Récompenses à la une",
 };
 
+function journeyTabIcon(tab: string, fallback: MansaIconName): MansaIconName {
+  if (/recherch/i.test(tab)) return "search";
+  if (/réservations|historique/i.test(tab)) return "calendar";
+  if (/favoris|associations/i.test(tab)) return "heart";
+  if (/transferts|contributions/i.test(tab)) return "transfer";
+  if (/marques|articles/i.test(tab)) return "bag";
+  if (/exclusivités|avantages/i.test(tab)) return "sparkle";
+  return fallback;
+}
+
+const travelHelp: Partial<Record<MansaPlusDestination, readonly (readonly [string, string])[]>> = {
+  ESIM: [
+    [
+      "Mon téléphone est-il compatible ?",
+      "Vérifiez que votre téléphone accepte les eSIM et n’est pas verrouillé par son opérateur.",
+    ],
+    [
+      "Quand installer mon forfait ?",
+      "L’installation et le début de la validité ne coïncident pas toujours. Consultez les conditions du forfait avant de l’activer.",
+    ],
+  ],
+  FAST_TRACK: [
+    [
+      "Que couvre un accès rapide ?",
+      "Un accès rapide concerne une file dédiée au contrôle de sécurité. Il ne remplace ni la carte d’embarquement ni les documents de voyage.",
+    ],
+    [
+      "Où trouver les conditions d’un créneau ?",
+      "La fiche de l’accès indique le terminal, le créneau et les restrictions lorsqu’ils sont publiés.",
+    ],
+  ],
+  LOUNGES: [
+    [
+      "Puis-je venir avec un invité ?",
+      "Consultez les règles du salon : les invités, les horaires et les conditions d’accès varient selon le lieu.",
+    ],
+  ],
+};
+
 export function MansaPlusJourneyScreen({
   destination,
   onBack,
@@ -304,6 +344,7 @@ export function MansaPlusJourneyScreen({
 } & ClientRuntime) {
   const journey = journeys[destination];
   const [selectedTab, setSelectedTab] = useState(0);
+  const journeyScroll = useRef<ScrollView>(null);
   const [criteria, setCriteria] = useState<Record<string, string>>({});
   const [values, setValues] = useState<Record<string, string>>({});
   const [review, setReview] = useState(false);
@@ -313,6 +354,7 @@ export function MansaPlusJourneyScreen({
     "loading",
   );
   const [expandedOffer, setExpandedOffer] = useState<string | null>(null);
+  const [expandedHelp, setExpandedHelp] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
     setOffers([]);
@@ -357,6 +399,16 @@ export function MansaPlusJourneyScreen({
   }, [session, connectionState, destination]);
   if (journey === undefined) return null;
   const activeTab = journey.tabs[selectedTab] ?? "Découvrir";
+  const airlineTab = destination === "FLIGHTS" && activeTab === "Compagnies";
+  const collectionTitle = airlineTab
+    ? "Compagnies à découvrir"
+    : destination === "FLIGHTS"
+      ? "Vols à découvrir"
+      : destination === "PARTNERS" && activeTab === "Marques"
+        ? "Répertoire des marques"
+        : destination === "PARTNERS" && activeTab === "Exclusivités"
+          ? "Sélection Mansa+"
+          : (catalogueTitles[destination] ?? "Offres publiées");
   const personalTab =
     selectedTab > 0 &&
     destination !== "FLIGHTS" &&
@@ -387,362 +439,401 @@ export function MansaPlusJourneyScreen({
   );
   return (
     <View style={styles.journeySurface}>
-      <ScrollView
-        style={styles.journeyScroll}
-        contentContainerStyle={styles.container}
-        keyboardShouldPersistTaps="handled"
-      >
-        <View style={styles.topBar}>
-          <GlassActionButton
-            accessibilityLabel="Retour à Mansa+"
-            accentColor={colors.accent}
-            onPress={onBack}
-            shape="circle"
-          >
-            <MansaIcon color={colors.accent} name="chevronLeft" />
-          </GlassActionButton>
-          <Text style={styles.topTitle}>Mansa+</Text>
-          <View style={styles.topSpacer} />
-        </View>
-        {destination === "PARTNERS" ? (
-          <View style={styles.marketIntro}>
-            <Text style={styles.eyebrow}>MANSA+</Text>
-            <Text accessibilityRole="header" style={styles.title}>
-              {journey.title}
-            </Text>
-            <Text style={styles.description}>
-              Explorez par univers ou recherchez une offre publiée.
-            </Text>
+      <ClientMotionFrame kind="detail" route={activeTab}>
+        <ScrollView
+          ref={journeyScroll}
+          style={styles.journeyScroll}
+          contentContainerStyle={styles.container}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={styles.topBar}>
+            <GlassActionButton
+              accessibilityLabel="Retour à Mansa+"
+              accentColor={colors.accent}
+              onPress={onBack}
+              shape="circle"
+            >
+              <MansaIcon color={colors.accent} name="chevronLeft" />
+            </GlassActionButton>
+            <Text style={styles.topTitle}>Mansa+</Text>
+            <View style={styles.topSpacer} />
           </View>
-        ) : (
-          <View style={styles.marketIntro}>
-            <Text accessibilityRole="header" style={styles.title}>
-              {journey.title}
-            </Text>
-            <Text style={styles.description}>{journey.description}</Text>
-          </View>
-        )}
-        {personalTab ? (
-          <View style={styles.section}>
-            <GlassPanel accentColor={colors.accent} style={styles.notice}>
-              <Text style={styles.noticeTitle}>{personalTitle}</Text>
-              <Text style={styles.noticeText}>{personalDescription}</Text>
-            </GlassPanel>
-            {offers.length === 0 && plusPreview[destination]?.[0] ? (
-              <View style={styles.offer}>
-                <Text style={styles.eyebrow}>APERÇU · AUCUNE OPÉRATION RÉELLE</Text>
-                <Text style={styles.previewTitle}>{plusPreview[destination][0][0]}</Text>
-                <Text style={styles.noticeText}>{plusPreview[destination][0][1]}</Text>
-              </View>
-            ) : null}
-          </View>
-        ) : (
-          <>
-            {journeyCriteria.length === 0 ? null : (
-              <View style={styles.section}>
-                {destination === "ESIM" ? (
-                  <View accessibilityRole="tablist" style={styles.scopeRow}>
-                    {["Pays", "Région", "International"].map((scope) => {
-                      const selected = (criteria.Destination ?? "Pays") === scope;
-                      return (
-                        <MotionPressable
-                          key={scope}
-                          accessibilityRole="tab"
-                          accessibilityState={{ selected }}
-                          containerStyle={styles.scopeCell}
-                          style={[styles.scopeTab, selected && styles.tabSelected]}
-                          onPress={() => {
-                            setCriteria((current) => ({ ...current, Destination: scope }));
-                            setValues({});
+          {destination === "PARTNERS" ? (
+            <View style={styles.marketIntro}>
+              <Text style={styles.eyebrow}>MANSA+</Text>
+              <Text accessibilityRole="header" style={styles.title}>
+                {journey.title}
+              </Text>
+              <Text style={styles.description}>
+                Explorez par univers ou recherchez une offre publiée.
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.marketIntro}>
+              <Text accessibilityRole="header" style={styles.title}>
+                {journey.title}
+              </Text>
+              <Text style={styles.description}>{journey.description}</Text>
+            </View>
+          )}
+          {personalTab ? (
+            <View style={styles.section}>
+              <GlassPanel accentColor={colors.accent} style={styles.notice}>
+                <Text style={styles.noticeTitle}>{personalTitle}</Text>
+                <Text style={styles.noticeText}>{personalDescription}</Text>
+              </GlassPanel>
+              {offers.length === 0 && plusPreview[destination]?.[0] ? (
+                <View style={styles.offer}>
+                  <Text style={styles.eyebrow}>APERÇU · AUCUNE OPÉRATION RÉELLE</Text>
+                  <Text style={styles.previewTitle}>{plusPreview[destination][0][0]}</Text>
+                  <Text style={styles.noticeText}>{plusPreview[destination][0][1]}</Text>
+                </View>
+              ) : null}
+            </View>
+          ) : (
+            <>
+              {journeyCriteria.length === 0 || airlineTab ? null : (
+                <View style={styles.section}>
+                  {destination === "ESIM" ? (
+                    <View accessibilityRole="tablist" style={styles.scopeRow}>
+                      {["Pays", "Région", "International"].map((scope) => {
+                        const selected = (criteria.Destination ?? "Pays") === scope;
+                        return (
+                          <MotionPressable
+                            key={scope}
+                            accessibilityRole="tab"
+                            accessibilityState={{ selected }}
+                            containerStyle={styles.scopeCell}
+                            style={[styles.scopeTab, selected && styles.tabSelected]}
+                            onPress={() => {
+                              setCriteria((current) => ({ ...current, Destination: scope }));
+                              setValues({});
+                              setReview(false);
+                            }}
+                          >
+                            <Text style={[styles.tabText, selected && styles.tabTextSelected]}>
+                              {scope}
+                            </Text>
+                          </MotionPressable>
+                        );
+                      })}
+                    </View>
+                  ) : null}
+                  {(destination === "ESIM"
+                    ? criteria.Destination === "International"
+                      ? []
+                      : [
+                          criteria.Destination === "Région"
+                            ? "Région de destination"
+                            : "Pays de destination",
+                        ]
+                    : (fieldsByDestination[destination] ?? [])
+                  ).map((label) =>
+                    label.startsWith("Date") ? (
+                      <DateField
+                        key={label}
+                        accessibilityLabel={label}
+                        value={values[label] ?? ""}
+                        minimumDate={
+                          label === "Date de retour" && values["Date de départ"]
+                            ? new Date(values["Date de départ"])
+                            : undefined
+                        }
+                        onChange={(value) => {
+                          setValues((current) => {
+                            const next = { ...current, [label]: value };
+                            if (
+                              label === "Date de départ" &&
+                              next["Date de retour"] &&
+                              next["Date de retour"] < value
+                            ) {
+                              delete next["Date de retour"];
+                            }
+                            return next;
+                          });
+                          setReview(false);
+                        }}
+                      />
+                    ) : plusFieldChoices(label).length ? (
+                      <PlusChoiceField
+                        key={label}
+                        label={label}
+                        value={values[label] ?? ""}
+                        onChange={(value) => {
+                          setValues((current) => ({ ...current, [label]: value }));
+                          setReview(false);
+                          setExpandedOffer(null);
+                        }}
+                      />
+                    ) : (
+                      <View key={label} style={styles.criterion}>
+                        <Text style={styles.criterionLabel}>{label}</Text>
+                        <TextInput
+                          accessibilityLabel={label}
+                          value={values[label] ?? ""}
+                          onChangeText={(value) => {
+                            setValues((current) => ({ ...current, [label]: value }));
                             setReview(false);
                           }}
-                        >
-                          <Text style={[styles.tabText, selected && styles.tabTextSelected]}>
-                            {scope}
+                          placeholder={label}
+                          placeholderTextColor={colors.textMuted}
+                          maxLength={70}
+                          style={styles.field}
+                        />
+                      </View>
+                    ),
+                  )}
+                  {journeyCriteria
+                    .filter((criterion) => destination !== "ESIM" || criterion.label === "Durée")
+                    .map((criterion) => (
+                      <View key={criterion.label} style={styles.criterion}>
+                        <Text style={styles.criterionLabel}>{criterion.label}</Text>
+                        <View style={styles.criteriaOptions}>
+                          {criterion.options.map((option) => {
+                            const selected = criteria[criterion.label] === option;
+                            return (
+                              <MotionPressable
+                                accessibilityLabel={`${criterion.label} : ${option}`}
+                                accessibilityState={{ selected }}
+                                key={option}
+                                onPress={() => {
+                                  setCriteria((current) => ({
+                                    ...current,
+                                    [criterion.label]: option,
+                                  }));
+                                  setReview(false);
+                                }}
+                                style={[
+                                  styles.criterionOption,
+                                  selected && styles.criterionOptionSelected,
+                                ]}
+                              >
+                                <Text
+                                  style={[
+                                    styles.criterionOptionText,
+                                    selected && styles.criterionOptionTextSelected,
+                                  ]}
+                                >
+                                  {option}
+                                </Text>
+                              </MotionPressable>
+                            );
+                          })}
+                        </View>
+                      </View>
+                    ))}
+                  {destination === "PARTNERS" ? null : (
+                    <>
+                      <MotionPressable
+                        accessibilityRole="button"
+                        onPress={() => setReview((value) => !value)}
+                        style={styles.reviewButton}
+                      >
+                        <Text style={styles.reviewLabel}>
+                          {review ? "Masquer le récapitulatif" : "Voir mes critères"}
+                        </Text>
+                      </MotionPressable>
+                      {review ? (
+                        <View accessibilityLiveRegion="polite" style={styles.notice}>
+                          {Object.entries({ ...criteria, ...values })
+                            .filter(([, value]) => value.trim())
+                            .map(([label, value]) => (
+                              <Text style={styles.noticeText} key={label}>
+                                {label} ·{" "}
+                                {label.startsWith("Date") && /^\d{4}-\d{2}-\d{2}T/.test(value)
+                                  ? new Date(value).toLocaleDateString("fr-FR")
+                                  : value}
+                              </Text>
+                            ))}
+                          <Text style={styles.noticeText}>
+                            Préparation locale uniquement. Aucune réservation ni demande n’a été
+                            envoyée.
                           </Text>
+                        </View>
+                      ) : null}
+                    </>
+                  )}
+                </View>
+              )}
+              {destination !== "PARTNERS" &&
+              destination !== "ESIM" &&
+              destination !== "FAST_TRACK" ? (
+                <PlusEditorialImage destination={destination} imageUrl={publishedImage} />
+              ) : null}
+              {destination === "PARTNERS" ? (
+                <View style={styles.section}>
+                  <Text accessibilityRole="header" style={styles.sectionTitle}>
+                    Explorer les univers
+                  </Text>
+                  <View style={styles.marketGrid}>
+                    {discoveryDestinations.map((next) => {
+                      const info = journeys[next];
+                      if (!info) return null;
+                      return (
+                        <MotionPressable
+                          key={next}
+                          accessibilityRole="button"
+                          onPress={() => onBrowse(next)}
+                          style={styles.marketTile}
+                          containerStyle={styles.marketCell}
+                        >
+                          <PlusEditorialImage destination={next} compact />
+                          <View style={styles.marketTileCopy}>
+                            <Text numberOfLines={2} style={styles.marketTileTitle}>
+                              {info.title}
+                            </Text>
+                            <MansaIcon name="chevronRight" color={colors.textMuted} size={16} />
+                          </View>
                         </MotionPressable>
                       );
                     })}
                   </View>
-                ) : null}
-                {(destination === "ESIM"
-                  ? criteria.Destination === "International"
-                    ? []
-                    : [
-                        criteria.Destination === "Région"
-                          ? "Région de destination"
-                          : "Pays de destination",
-                      ]
-                  : (fieldsByDestination[destination] ?? [])
-                ).map((label) =>
-                  label.startsWith("Date") ? (
-                    <DateField
-                      key={label}
-                      accessibilityLabel={label}
-                      value={values[label] ?? ""}
-                      minimumDate={
-                        label === "Date de retour" && values["Date de départ"]
-                          ? new Date(values["Date de départ"])
-                          : undefined
-                      }
-                      onChange={(value) => {
-                        setValues((current) => {
-                          const next = { ...current, [label]: value };
-                          if (
-                            label === "Date de départ" &&
-                            next["Date de retour"] &&
-                            next["Date de retour"] < value
-                          ) {
-                            delete next["Date de retour"];
-                          }
-                          return next;
-                        });
-                        setReview(false);
-                      }}
-                    />
-                  ) : plusFieldChoices(label).length ? (
-                    <PlusChoiceField
-                      key={label}
-                      label={label}
-                      value={values[label] ?? ""}
-                      onChange={(value) => {
-                        setValues((current) => ({ ...current, [label]: value }));
-                        setReview(false);
-                        setExpandedOffer(null);
-                      }}
-                    />
-                  ) : (
-                    <View key={label} style={styles.criterion}>
-                      <Text style={styles.criterionLabel}>{label}</Text>
-                      <TextInput
-                        accessibilityLabel={label}
-                        value={values[label] ?? ""}
-                        onChangeText={(value) => {
-                          setValues((current) => ({ ...current, [label]: value }));
-                          setReview(false);
-                        }}
-                        placeholder={label}
-                        placeholderTextColor={colors.textMuted}
-                        maxLength={70}
-                        style={styles.field}
-                      />
-                    </View>
-                  ),
-                )}
-                {journeyCriteria
-                  .filter((criterion) => destination !== "ESIM" || criterion.label === "Durée")
-                  .map((criterion) => (
-                    <View key={criterion.label} style={styles.criterion}>
-                      <Text style={styles.criterionLabel}>{criterion.label}</Text>
-                      <View style={styles.criteriaOptions}>
-                        {criterion.options.map((option) => {
-                          const selected = criteria[criterion.label] === option;
-                          return (
-                            <MotionPressable
-                              accessibilityLabel={`${criterion.label} : ${option}`}
-                              accessibilityState={{ selected }}
-                              key={option}
-                              onPress={() => {
-                                setCriteria((current) => ({
-                                  ...current,
-                                  [criterion.label]: option,
-                                }));
-                                setReview(false);
-                              }}
-                              style={[
-                                styles.criterionOption,
-                                selected && styles.criterionOptionSelected,
-                              ]}
-                            >
-                              <Text
-                                style={[
-                                  styles.criterionOptionText,
-                                  selected && styles.criterionOptionTextSelected,
-                                ]}
-                              >
-                                {option}
-                              </Text>
-                            </MotionPressable>
-                          );
-                        })}
-                      </View>
-                    </View>
-                  ))}
-                {destination === "PARTNERS" ? null : (
-                  <>
-                    <MotionPressable
-                      accessibilityRole="button"
-                      onPress={() => setReview((value) => !value)}
-                      style={styles.reviewButton}
-                    >
-                      <Text style={styles.reviewLabel}>
-                        {review ? "Masquer le récapitulatif" : "Voir mes critères"}
-                      </Text>
-                    </MotionPressable>
-                    {review ? (
-                      <View accessibilityLiveRegion="polite" style={styles.notice}>
-                        {Object.entries({ ...criteria, ...values })
-                          .filter(([, value]) => value.trim())
-                          .map(([label, value]) => (
-                            <Text style={styles.noticeText} key={label}>
-                              {label} ·{" "}
-                              {label.startsWith("Date") && /^\d{4}-\d{2}-\d{2}T/.test(value)
-                                ? new Date(value).toLocaleDateString("fr-FR")
-                                : value}
-                            </Text>
-                          ))}
-                        <Text style={styles.noticeText}>
-                          Préparation locale uniquement. Aucune réservation ni demande n’a été
-                          envoyée.
-                        </Text>
-                      </View>
-                    ) : null}
-                  </>
-                )}
-              </View>
-            )}
-            {destination !== "PARTNERS" &&
-            destination !== "ESIM" &&
-            destination !== "FAST_TRACK" ? (
-              <PlusEditorialImage destination={destination} imageUrl={publishedImage} />
-            ) : null}
-            {destination === "PARTNERS" ? (
+                </View>
+              ) : null}
               <View style={styles.section}>
                 <Text accessibilityRole="header" style={styles.sectionTitle}>
-                  Explorer les univers
+                  {collectionTitle}
                 </Text>
-                <View style={styles.marketGrid}>
-                  {discoveryDestinations.map((next) => {
-                    const info = journeys[next];
-                    if (!info) return null;
-                    return (
+                {offers.length === 0 && previewEntries.length === 0 ? (
+                  <Text style={styles.noticeText}>
+                    {catalogueState === "loading"
+                      ? "Chargement des offres…"
+                      : catalogueState === "unavailable"
+                        ? "Catalogue des partenaires indisponible."
+                        : "Aucune offre n’a été publiée pour votre compte."}
+                  </Text>
+                ) : null}
+                {offers.length === 0 && previewEntries.length > 0 ? (
+                  <>
+                    <Text style={styles.eyebrow}>CATALOGUE DE DÉMONSTRATION</Text>
+                    {previewEntries.map(([title, detail, price]) => (
                       <MotionPressable
-                        key={next}
+                        key={title}
                         accessibilityRole="button"
-                        onPress={() => onBrowse(next)}
-                        style={styles.marketTile}
-                        containerStyle={styles.marketCell}
+                        accessibilityState={{ expanded: expandedOffer === title }}
+                        onPress={() =>
+                          setExpandedOffer((current) => (current === title ? null : title))
+                        }
+                        style={styles.offer}
                       >
-                        <PlusEditorialImage destination={next} compact />
-                        <View style={styles.marketTileCopy}>
-                          <Text numberOfLines={2} style={styles.marketTileTitle}>
-                            {info.title}
-                          </Text>
-                          <MansaIcon name="chevronRight" color={colors.textMuted} size={16} />
+                        {destination === "ESIM" ||
+                        destination === "FAST_TRACK" ||
+                        activeTab === "Marques" ? null : (
+                          <PlusEditorialImage destination={destination} compact />
+                        )}
+                        <View style={styles.previewLine}>
+                          <Text style={styles.previewTitle}>{title}</Text>
+                          {price ? <Text style={styles.previewPrice}>{price}</Text> : null}
                         </View>
+                        <Text style={styles.noticeText}>{detail}</Text>
+                        {expandedOffer === title ? (
+                          <Text style={styles.noticeText}>
+                            Aperçu de la fiche · aucun paiement ni réservation ne sera effectué.
+                          </Text>
+                        ) : null}
                       </MotionPressable>
-                    );
-                  })}
-                </View>
+                    ))}
+                  </>
+                ) : null}
+                {offers.length > 0 && matchingOffers.length === 0 ? (
+                  <Text style={styles.noticeText}>Aucune offre ne correspond à ces critères.</Text>
+                ) : null}
+                {matchingOffers.map((item) => (
+                  <MotionPressable
+                    key={item.id}
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: expandedOffer === item.id }}
+                    onPress={() =>
+                      setExpandedOffer((value) => (value === item.id ? null : item.id))
+                    }
+                    style={styles.offer}
+                  >
+                    <PlusEditorialImage
+                      destination={item.destination ?? destination}
+                      imageUrl={item.imageUrl}
+                    />
+                    <View style={styles.previewLine}>
+                      <Text style={styles.previewTitle}>{item.title}</Text>
+                      {item.priceLabel ? (
+                        <Text style={styles.previewPrice}>{item.priceLabel}</Text>
+                      ) : null}
+                    </View>
+                    {item.badge ? <Text style={styles.eyebrow}>{item.badge}</Text> : null}
+                    {expandedOffer === item.id ? (
+                      <Text style={styles.noticeText}>
+                        {item.subtitle ?? "Consultez les conditions lorsqu’elles sont publiées."}
+                      </Text>
+                    ) : null}
+                  </MotionPressable>
+                ))}
               </View>
-            ) : null}
-            <View style={styles.section}>
-              <Text accessibilityRole="header" style={styles.sectionTitle}>
-                {catalogueTitles[destination] ?? "Offres publiées"}
-              </Text>
-              {offers.length === 0 && previewEntries.length === 0 ? (
-                <Text style={styles.noticeText}>
-                  {catalogueState === "loading"
-                    ? "Chargement des offres…"
-                    : catalogueState === "unavailable"
-                      ? "Catalogue des partenaires indisponible."
-                      : "Aucune offre n’a été publiée pour votre compte."}
-                </Text>
-              ) : null}
-              {offers.length === 0 && previewEntries.length > 0 ? (
-                <>
-                  <Text style={styles.eyebrow}>CATALOGUE DE DÉMONSTRATION</Text>
-                  {previewEntries.map(([title, detail, price]) => (
+              {travelHelp[destination] ? (
+                <View style={styles.section}>
+                  <Text accessibilityRole="header" style={styles.sectionTitle}>
+                    À savoir
+                  </Text>
+                  {travelHelp[destination].map(([question, answer]) => (
                     <MotionPressable
-                      key={title}
+                      key={question}
                       accessibilityRole="button"
-                      accessibilityState={{ expanded: expandedOffer === title }}
+                      accessibilityState={{ expanded: expandedHelp === question }}
                       onPress={() =>
-                        setExpandedOffer((current) => (current === title ? null : title))
+                        setExpandedHelp((value) => (value === question ? null : question))
                       }
                       style={styles.offer}
                     >
-                      {destination === "ESIM" ||
-                      destination === "FAST_TRACK" ||
-                      activeTab === "Marques" ? null : (
-                        <PlusEditorialImage destination={destination} compact />
-                      )}
                       <View style={styles.previewLine}>
-                        <Text style={styles.previewTitle}>{title}</Text>
-                        {price ? <Text style={styles.previewPrice}>{price}</Text> : null}
+                        <Text style={styles.previewTitle}>{question}</Text>
+                        <MansaIcon name="chevronDown" color={colors.accent} size={16} />
                       </View>
-                      <Text style={styles.noticeText}>{detail}</Text>
-                      {expandedOffer === title ? (
-                        <Text style={styles.noticeText}>
-                          Aperçu de la fiche · aucun paiement ni réservation ne sera effectué.
-                        </Text>
+                      {expandedHelp === question ? (
+                        <Text style={styles.noticeText}>{answer}</Text>
                       ) : null}
                     </MotionPressable>
                   ))}
-                </>
+                </View>
               ) : null}
-              {offers.length > 0 && matchingOffers.length === 0 ? (
-                <Text style={styles.noticeText}>Aucune offre ne correspond à ces critères.</Text>
-              ) : null}
-              {matchingOffers.map((item) => (
-                <MotionPressable
-                  key={item.id}
-                  accessibilityRole="button"
-                  accessibilityState={{ expanded: expandedOffer === item.id }}
-                  onPress={() => setExpandedOffer((value) => (value === item.id ? null : item.id))}
-                  style={styles.offer}
-                >
-                  <PlusEditorialImage
-                    destination={item.destination ?? destination}
-                    imageUrl={item.imageUrl}
-                  />
-                  <View style={styles.previewLine}>
-                    <Text style={styles.previewTitle}>{item.title}</Text>
-                    {item.priceLabel ? (
-                      <Text style={styles.previewPrice}>{item.priceLabel}</Text>
-                    ) : null}
-                  </View>
-                  {item.badge ? <Text style={styles.eyebrow}>{item.badge}</Text> : null}
-                  {expandedOffer === item.id ? (
-                    <Text style={styles.noticeText}>
-                      {item.subtitle ?? "Consultez les conditions lorsqu’elles sont publiées."}
-                    </Text>
-                  ) : null}
-                </MotionPressable>
-              ))}
-            </View>
-            <GlassPanel accentColor={clientSpaceThemes.plus.accent} style={styles.notice}>
-              <Text style={styles.noticeTitle}>Préparation du service</Text>
-              <Text style={styles.noticeText}>{journey.providerNote}</Text>
-            </GlassPanel>
-          </>
-        )}
-      </ScrollView>
-      {journey.tabs.length > 0 ? (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.tabBar}
-          contentContainerStyle={styles.tabs}
-          accessibilityRole="tablist"
-        >
-          {journey.tabs.map((tab, index) => (
-            <MotionPressable
-              accessibilityLabel={`Afficher ${tab}`}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: index === selectedTab }}
-              key={tab}
-              onPress={() => {
-                setSelectedTab(index);
-              }}
-              style={[styles.tab, index === selectedTab && styles.tabSelected]}
-            >
-              <Text style={[styles.tabText, index === selectedTab && styles.tabTextSelected]}>
-                {tab}
-              </Text>
-            </MotionPressable>
-          ))}
+              <GlassPanel accentColor={clientSpaceThemes.plus.accent} style={styles.notice}>
+                <Text style={styles.noticeTitle}>Préparation du service</Text>
+                <Text style={styles.noticeText}>{journey.providerNote}</Text>
+              </GlassPanel>
+            </>
+          )}
         </ScrollView>
+      </ClientMotionFrame>
+      {journey.tabs.length > 0 ? (
+        <View style={styles.tabBar} accessibilityRole="tablist">
+          <View style={styles.tabs}>
+            {journey.tabs.map((tab, index) => (
+              <MotionPressable
+                accessibilityLabel={`Afficher ${tab}`}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: index === selectedTab }}
+                key={tab}
+                onPress={() => {
+                  if (index === selectedTab) return;
+                  setSelectedTab(index);
+                  setExpandedOffer(null);
+                  journeyScroll.current?.scrollTo({ y: 0, animated: false });
+                }}
+                containerStyle={styles.tabColumn}
+                style={[styles.tab, index === selectedTab && styles.tabSelected]}
+              >
+                <MansaIcon
+                  name={journeyTabIcon(tab, journey.icon)}
+                  size={19}
+                  color={index === selectedTab ? colors.accent : colors.textMuted}
+                />
+                <Text
+                  numberOfLines={2}
+                  style={[styles.navTabText, index === selectedTab && styles.tabTextSelected]}
+                >
+                  {tab}
+                </Text>
+              </MotionPressable>
+            ))}
+          </View>
+        </View>
       ) : null}
     </View>
   );
@@ -846,18 +937,29 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   tabs: {
-    flexGrow: 1,
+    flexDirection: "row",
     justifyContent: "center",
     gap: spacing.xs,
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
   },
+  tabColumn: { flex: 1, minWidth: 0 },
+  navTabText: {
+    color: colors.textMuted,
+    fontSize: 10,
+    lineHeight: 12,
+    fontWeight: "700",
+    textAlign: "center",
+  },
   tab: {
     borderColor: colors.border,
     borderRadius: radius.pill,
     borderWidth: 1,
-    paddingHorizontal: spacing.md,
-    minHeight: 44,
+    paddingHorizontal: 2,
+    paddingVertical: 5,
+    minHeight: 53,
+    gap: 3,
+    alignItems: "center",
     justifyContent: "center",
   },
   tabSelected: {

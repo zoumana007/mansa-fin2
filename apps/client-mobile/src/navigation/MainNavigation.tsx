@@ -181,7 +181,8 @@ export function MainNavigation({
   const [featureReturnTo, setFeatureReturnTo] = useState<Tab>("Accueil");
   const [initialCardId, setInitialCardId] = useState<string | null>(null);
   const [cashReturnTo, setCashReturnTo] = useState<Tab | "Search">("Services");
-  const [mansaPlusJourney, setMansaPlusJourney] = useState<MansaPlusDestination | null>(null);
+  const [mansaPlusPath, setMansaPlusPath] = useState<readonly MansaPlusDestination[]>([]);
+  const mansaPlusJourney = mansaPlusPath.at(-1) ?? null;
   const [appearance, setAppearance] = useState<{ scope: string; value: HomeAppearance } | null>(
     null,
   );
@@ -359,7 +360,7 @@ export function MainNavigation({
 
   const handleMansaPlusNavigate = (destination: MansaPlusDestination) => {
     if (destination === "POINTS") {
-      setMansaPlusJourney(null);
+      setMansaPlusPath([]);
       openFeature("MansaPoints", "Mansa+");
       return;
     }
@@ -376,7 +377,10 @@ export function MainNavigation({
       return;
     }
     if (isMansaPlusJourney(destination)) {
-      setMansaPlusJourney(destination);
+      setMansaPlusPath((path) => {
+        const existing = path.indexOf(destination);
+        return existing < 0 ? [...path, destination] : path.slice(0, existing + 1);
+      });
       return;
     }
     setActive("Mansa+");
@@ -519,7 +523,7 @@ export function MainNavigation({
               }}
               onOpenMarketplace={() => {
                 setActive("Mansa+");
-                setMansaPlusJourney("PARTNERS");
+                setMansaPlusPath(["PARTNERS"]);
               }}
               onOpenActivity={(entryId) => {
                 openActivity(entryId ?? null);
@@ -622,14 +626,14 @@ export function MainNavigation({
               destination={mansaPlusJourney}
               onBrowse={handleMansaPlusNavigate}
               onBack={() => {
-                setMansaPlusJourney(null);
+                setMansaPlusPath((path) => path.slice(0, -1));
                 setActive("Mansa+");
               }}
             />
           ) : active === "Mansa+" ? (
             <MansaPlusScreen {...runtime} onNavigate={handleMansaPlusNavigate} />
           ) : active === "Services" ? (
-            <ServicesScreen {...runtime} onNavigate={handleServicesNavigate} />
+            <ServicesScreen {...runtime} onNavigate={handleServicesNavigate} onOpenMyServices={() => openFeature("MesServices", "Services")} />
           ) : active === "Search" ? (
             <ClientGlobalSearchScreen
               onBack={() => {
@@ -822,11 +826,11 @@ export function MainNavigation({
             />
           )}
         </ClientMotionFrame>
-        {active === "FinanceAnalysis" ? null : <ClientSpaceTabBar
+        {active === "FinanceAnalysis" || (active === "Mansa+" && mansaPlusJourney !== null) ? null : <ClientSpaceTabBar
           tabs={tabDefinitions}
           active={active}
           onSelect={tab => {
-            setMansaPlusJourney(null);
+            setMansaPlusPath([]);
             if (tab.label === "Virements") openTransferView("Aperçu");
             else if (tab.label === "Finances") openFinanceView("Aperçu");
             else setActive(tab.label);
