@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { SERVICE_CATEGORIES } from "../src/api/services";
+import { demoBills, resolveDemoBill, servicesDemo } from "../src/screens/services-demo";
 import {
   normalizeServiceQuery,
   serviceShortcuts,
@@ -21,4 +22,15 @@ void test("shortcut and search taxonomy is accent-insensitive and does not conta
     serviceShortcuts.find(([title]) => title === "Électricité"),
     ["Électricité", "BILLS", "electric"],
   );
+});
+
+void test("each Services category has its own fictional organization and only bills resolve to bills", () => {
+  assert.equal(
+    new Set(Object.values(servicesDemo).map(({ organization }) => organization)).size,
+    8,
+  );
+  assert.equal(resolveDemoBill("Passeport"), null);
+  assert.equal(resolveDemoBill("Carte grise"), null);
+  assert.equal(resolveDemoBill("Eau"), "Eau");
+  assert.notEqual(demoBills.Eau.total, demoBills.Électricité.total);
 });

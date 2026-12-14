@@ -10,9 +10,17 @@ import {
   View,
   useColorScheme,
 } from "react-native";
-import { MotionPressable, useReducedMotion } from "@mansa/mobile-ui";
+import { GlassActionButton, MotionPressable, useReducedMotion } from "@mansa/mobile-ui";
 import * as Haptics from "expo-haptics";
-import Svg, { Path } from "react-native-svg";
+import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
+import { clientSpaceThemes, colors } from "../theme/tokens";
+import {
+  demoBills,
+  resolveDemoBill,
+  serviceAmbience,
+  servicesDemo,
+  type DemoBill,
+} from "./services-demo";
 import type {
   ClientServiceDefinition,
   ServiceCategory,
@@ -44,14 +52,15 @@ type Route =
         | "favorites"
         | "notifications"
         | "privacy"
-        | "reference"
         | "tracking";
     }
+  | { kind: "reference"; bill?: DemoBill }
   | { kind: "scan"; purpose?: "bill" | "document" }
-  | { kind: "confirmation" | "receipt"; purchase?: "bill" | "topup" }
+  | { kind: "confirmation" | "receipt"; purchase?: DemoBill | "topup" }
   | { kind: "category"; category: ServiceCategory }
   | { kind: "topic"; category: ServiceCategory; title: string; icon: MansaIconName }
   | { kind: "organization"; serviceId: string }
+  | { kind: "demoOrganization"; category: ServiceCategory; title: string; icon: MansaIconName }
   | { kind: "document"; title: string }
   | { kind: "authorization"; title: string };
 
@@ -104,12 +113,7 @@ const progress = [
   "Document disponible",
 ] as const;
 const samplePurchases = {
-  bill: {
-    label: "Facture d’électricité fictive",
-    amount: "25 000 XOF",
-    fee: "100 XOF",
-    total: "25 100 XOF",
-  },
+  ...demoBills,
   topup: {
     label: "Recharge mobile fictive",
     amount: "2 000 XOF",
@@ -159,7 +163,9 @@ export function ServicesWorkspace({
   initialPage = "home",
   favoritesScope,
 }: Props) {
-  const light = useColorScheme() === "light";
+  const [followSystem, setFollowSystem] = useState(false);
+  const systemScheme = useColorScheme();
+  const light = followSystem && systemScheme === "light";
   const palette = light ? lightPalette : darkPalette;
   const styles = light ? lightStyles : darkStyles;
   const [path, setPath] = useState<readonly Route[]>([{ kind: initialPage }]);
@@ -254,11 +260,15 @@ export function ServicesWorkspace({
       ? servicesDesign[route.category].title
       : route.kind === "organization"
         ? (service?.organizationName ?? "Organisme")
-        : route.kind === "topic" || route.kind === "document" || route.kind === "authorization"
-          ? route.title
-          : headings[route.kind];
+        : route.kind === "demoOrganization"
+          ? servicesDemo[route.category].organization
+          : route.kind === "topic" || route.kind === "document" || route.kind === "authorization"
+            ? route.title
+            : headings[route.kind];
   const purchase =
-    route.kind === "confirmation" || route.kind === "receipt" ? (route.purchase ?? "bill") : "bill";
+    route.kind === "confirmation" || route.kind === "receipt"
+      ? (route.purchase ?? "Électricité")
+      : "Électricité";
   const samplePurchase = samplePurchases[purchase];
   const searchTerm = normalizeServiceQuery(query);
   const matches = services.filter((item) =>
@@ -324,7 +334,13 @@ export function ServicesWorkspace({
       </MotionPressable>
     );
   }
-  function tile(label: string, detail: string, name: MansaIconName, action: () => void) {
+  function tile(
+    label: string,
+    detail: string,
+    name: MansaIconName,
+    action: () => void,
+    tone?: string,
+  ) {
     return (
       <MotionPressable
         key={label}
@@ -334,7 +350,13 @@ export function ServicesWorkspace({
         style={styles.tile}
       >
         <View style={styles.line}>
-          {icon(name, palette.text, 21)}
+          {tone ? (
+            <View style={[styles.iconBox, { backgroundColor: `${tone}1C` }]}>
+              {icon(name, tone, 21)}
+            </View>
+          ) : (
+            icon(name, palette.text, 21)
+          )}
           {icon("chevronRight", palette.muted, 14)}
         </View>
         <Text style={styles.label}>{label}</Text>
@@ -369,17 +391,34 @@ export function ServicesWorkspace({
       </View>
     );
   }
-  function hero(label: string, detail: string, name: MansaIconName, kicker?: string) {
+  function hero(
+    label: string,
+    detail: string,
+    name: MansaIconName,
+    kicker?: string,
+    tone = palette.accent,
+  ) {
     return (
       <View style={styles.hero}>
+        <View pointerEvents="none" style={StyleSheet.absoluteFill} accessible={false}>
+          <Svg width="100%" height="100%">
+            <Defs>
+              <LinearGradient id="serviceHero" x1="0%" y1="100%" x2="100%" y2="0%">
+                <Stop offset="0" stopColor={tone} stopOpacity={0.02} />
+                <Stop offset="1" stopColor={tone} stopOpacity={0.17} />
+              </LinearGradient>
+            </Defs>
+            <Rect width="100%" height="100%" fill="url(#serviceHero)" />
+          </Svg>
+        </View>
         <View style={styles.copy}>
-          {kicker ? <Text style={styles.kicker}>{kicker}</Text> : icon(name)}
+          {kicker ? <Text style={styles.kicker}>{kicker}</Text> : icon(name, tone)}
           <Text style={styles.heroTitle}>{label}</Text>
           <Text style={styles.body}>{detail}</Text>
         </View>
         {kicker ? (
           <View accessible={false} style={styles.heroArt}>
-            {icon(name, palette.accent, 36)}
+            {icon(name, tone, 36)}
           </View>
         ) : null}
       </View>
@@ -427,6 +466,8 @@ export function ServicesWorkspace({
             accessibilityLabel={label}
             onPress={() => {
               if (label === "Documents") go({ kind: "documents" });
+              else if (resolveDemoBill(label) || label === "Recharge mobile")
+                go({ kind: "topic", category, title: label, icon: name });
               else go({ kind: "category", category });
             }}
             containerStyle={styles.third}
@@ -481,17 +522,41 @@ export function ServicesWorkspace({
     case "home":
       content = (
         <>
-          <MotionPressable
-            accessibilityRole="search"
-            accessibilityLabel="Rechercher un service"
-            onPress={() => {
-              go({ kind: "search" });
-            }}
-            style={styles.field}
-          >
-            {icon("search", palette.muted, 18)}
-            <Text style={styles.body}>Rechercher un service</Text>
-          </MotionPressable>
+          <Text accessibilityRole="header" style={styles.pageTitle}>
+            Services
+          </Text>
+          <View style={styles.searchControls}>
+            <MotionPressable
+              accessibilityRole="search"
+              accessibilityLabel="Rechercher un service"
+              onPress={() => {
+                go({ kind: "search" });
+              }}
+              style={styles.field}
+              containerStyle={styles.copy}
+            >
+              {icon("search", palette.muted, 18)}
+              <Text style={styles.body}>Rechercher un service</Text>
+            </MotionPressable>
+            <GlassActionButton
+              accessibilityLabel="Scanner"
+              accentColor={palette.accent}
+              onPress={() => {
+                go({ kind: "scan" });
+              }}
+            >
+              {icon("qr")}
+            </GlassActionButton>
+            <GlassActionButton
+              accessibilityLabel="Notifications Services"
+              accentColor={palette.accent}
+              onPress={() => {
+                go({ kind: "notifications" });
+              }}
+            >
+              {icon("message")}
+            </GlassActionButton>
+          </View>
           {hero(
             "Votre quotidien, simplifié.",
             "Vos paiements, démarches et services au même endroit.",
@@ -548,9 +613,15 @@ export function ServicesWorkspace({
             <View style={styles.grid}>
               {servicesUniverseOrder.map((category) => {
                 const universe = servicesDesign[category];
-                return tile(universe.title, universe.caption, universe.icon, () => {
-                  go({ kind: "category", category });
-                });
+                return tile(
+                  universe.title,
+                  universe.caption,
+                  universe.icon,
+                  () => {
+                    go({ kind: "category", category });
+                  },
+                  serviceAmbience[category],
+                );
               })}
             </View>,
           )}
@@ -577,6 +648,12 @@ export function ServicesWorkspace({
           {message && !demo ? empty("Catalogue Services", message) : null}
           {retry && !demo ? action("Réessayer", retry) : null}
           {action(demo ? "Quitter la démonstration" : "Explorer en démonstration", toggleDemo)}
+          {action(
+            followSystem ? "Revenir à l’apparence Mansa" : "Suivre l’apparence du téléphone",
+            () => {
+              setFollowSystem((value) => !value);
+            },
+          )}
         </>
       );
       break;
@@ -604,6 +681,8 @@ export function ServicesWorkspace({
                     row(label, servicesDesign[category].title, name, () => {
                       remember(query || label);
                       if (label === "Documents") go({ kind: "documents" });
+                      else if (resolveDemoBill(label) || label === "Recharge mobile")
+                        go({ kind: "topic", category, title: label, icon: name });
                       else go({ kind: "category", category });
                     }),
                   )}
@@ -628,7 +707,13 @@ export function ServicesWorkspace({
             ? action("Rechercher un fournisseur", () => {
                 go({ kind: "search" });
               })
-            : hero(universe.hero, universe.description, universe.icon)}
+            : hero(
+                universe.hero,
+                universe.description,
+                universe.icon,
+                undefined,
+                serviceAmbience[category],
+              )}
           {category === "BILLS"
             ? section(
                 "Paiement rapide",
@@ -727,7 +812,21 @@ export function ServicesWorkspace({
             : null}
           {section(
             "Organismes disponibles",
-            directory(services.filter((item) => item.category === category)),
+            demo
+              ? row(
+                  servicesDemo[category].organization,
+                  "Organisme fictif · aperçu",
+                  universe.icon,
+                  () => {
+                    go({
+                      kind: "demoOrganization",
+                      category,
+                      title: universe.title,
+                      icon: universe.icon,
+                    });
+                  },
+                )
+              : directory(services.filter((item) => item.category === category)),
           )}
         </>
       );
@@ -742,95 +841,157 @@ export function ServicesWorkspace({
       );
       content = (
         <>
-          {hero(route.title, servicesDesign[route.category].title, route.icon)}
+          {hero(
+            route.title,
+            servicesDesign[route.category].topics.find(([label]) => label === route.title)?.[1] ??
+              servicesDesign[route.category].title,
+            route.icon,
+            undefined,
+            serviceAmbience[route.category],
+          )}
           {demo
-            ? row("Exemple de fiche organisme", "Organisme fictif · aperçu", route.icon, () => {
-                go({ kind: "organization", serviceId: "demo" });
-              })
+            ? row(
+                servicesDemo[route.category].organization,
+                "Organisme fictif · aperçu",
+                route.icon,
+                () => {
+                  go({
+                    kind: "demoOrganization",
+                    category: route.category,
+                    title: route.title,
+                    icon: route.icon,
+                  });
+                },
+              )
             : directory(items)}
         </>
       );
       break;
     }
-    case "organization":
+    case "demoOrganization": {
+      const sample = servicesDemo[route.category];
+      const bill = route.category === "BILLS" ? resolveDemoBill(route.title) : null;
       content = demo ? (
         <>
           {hero(
-            "Fournisseur d’électricité",
-            "Exemple de fiche organisme · données fictives",
-            "fast",
+            route.title,
+            sample.summary,
+            route.icon,
+            sample.organization,
+            serviceAmbience[route.category],
           )}
-          {action(
-            "Aperçu du paiement",
-            () => {
-              go({ kind: "confirmation" });
-            },
-            "primary",
-          )}
+          {bill
+            ? action(
+                "Voir la facture de démonstration",
+                () => {
+                  go({ kind: "confirmation", purchase: bill });
+                },
+                "primary",
+              )
+            : null}
+          {route.category === "TELECOM"
+            ? action(
+                "Voir le parcours de recharge",
+                () => {
+                  go({ kind: "category", category: "TELECOM" });
+                },
+                "primary",
+              )
+            : null}
+          {route.category === "PUBLIC_SERVICES" && route.title === "Passeport"
+            ? action("Aperçu du suivi de passeport", () => {
+                go({ kind: "tracking" });
+              })
+            : null}
           {section(
-            "Services proposés",
+            "Étapes du parcours",
             <View style={styles.rows}>
-              {row("Payer une facture", "", "ticket", () => {
-                go({ kind: "confirmation" });
-              })}
-              {row("Recharger un compteur", "", "fast", () => {
-                go({ kind: "reference" });
-              })}
-              {row("Consulter une facture", "", "search", () => {
-                go({ kind: "reference" });
-              })}
-              {row("Historique des paiements", "", "activity", () => {
-                go({ kind: "my" });
-              })}
-            </View>,
-          )}
-        </>
-      ) : service ? (
-        <>
-          {hero(
-            service.name,
-            service.organizationName,
-            servicesDesign[service.category].icon,
-            availability[service.availability],
-          )}
-          <Text style={styles.body}>{service.description}</Text>
-          {section(
-            "Identification disponible",
-            <View style={styles.rows}>
-              {service.identificationMethods.map((method) => (
-                <Text style={styles.listLabel} key={method}>
-                  {methods[method] ?? method}
-                </Text>
+              {sample.stages.map((step, index) => (
+                <View key={step} style={styles.row}>
+                  <View style={styles.iconBox}>
+                    {icon(
+                      index === 0 ? route.icon : index === 1 ? "search" : "ticket",
+                      serviceAmbience[route.category],
+                      18,
+                    )}
+                  </View>
+                  <Text style={[styles.label, styles.copy]}>{step}</Text>
+                </View>
               ))}
             </View>,
           )}
-          {section(
-            "Services proposés",
-            <View style={styles.rows}>
-              {service.supportsSavedReferences ? (
-                <Text style={styles.listLabel}>Références enregistrées</Text>
-              ) : null}
-              {service.supportsDraftResume ? (
-                <Text style={styles.listLabel}>Brouillon et reprise</Text>
-              ) : null}
-              {service.supportsAppointments ? (
-                <Text style={styles.listLabel}>Rendez-vous</Text>
-              ) : null}
-              {service.supportsDocuments ? <Text style={styles.listLabel}>Documents</Text> : null}
-              {service.supportsPayment ? <Text style={styles.listLabel}>Paiement</Text> : null}
-              {row("Contacter l’assistance", "Aide sur ce service", "message", () => {
-                onNavigate("SUPPORT");
-              })}
-            </View>,
-          )}
-          {empty(
-            "Démarche non engagée",
-            "Le catalogue publie les capacités de cet organisme. Aucune demande officielle ni paiement ne sera envoyé depuis cette fiche.",
-          )}
+          {route.category === "VEHICLE"
+            ? row("Documents du véhicule", "Carte grise de démonstration", "vehicle", () => {
+                go({ kind: "document", title: "Carte grise" });
+              })
+            : null}
+          {route.category === "EDUCATION"
+            ? row("Documents scolaires", "Pièces illustratives", "education", () => {
+                go({ kind: "document", title: "Documents scolaires" });
+              })
+            : null}
+          {route.category === "MOBILITY"
+            ? empty("Aperçu du billet", `${route.title} · titre fictif non utilisable`, route.icon)
+            : null}
+          {route.category === "INSURANCE"
+            ? row("Attestation de couverture", "Exemple non contractuel", "shield", () => {
+                go({ kind: "document", title: "Attestation d’assurance" });
+              })
+            : null}
         </>
       ) : (
-        empty("Fiche indisponible", "Cet organisme ne figure plus dans le catalogue courant.")
+        empty("Aperçu indisponible", "Cette fiche est réservée à la démonstration.")
       );
+      break;
+    }
+    case "organization":
+      content =
+        !demo && service ? (
+          <>
+            {hero(
+              service.name,
+              service.organizationName,
+              servicesDesign[service.category].icon,
+              availability[service.availability],
+            )}
+            <Text style={styles.body}>{service.description}</Text>
+            {section(
+              "Identification disponible",
+              <View style={styles.rows}>
+                {service.identificationMethods.map((method) => (
+                  <Text style={styles.listLabel} key={method}>
+                    {methods[method] ?? method}
+                  </Text>
+                ))}
+              </View>,
+            )}
+            {section(
+              "Services proposés",
+              <View style={styles.rows}>
+                {service.supportsSavedReferences ? (
+                  <Text style={styles.listLabel}>Références enregistrées</Text>
+                ) : null}
+                {service.supportsDraftResume ? (
+                  <Text style={styles.listLabel}>Brouillon et reprise</Text>
+                ) : null}
+                {service.supportsAppointments ? (
+                  <Text style={styles.listLabel}>Rendez-vous</Text>
+                ) : null}
+                {service.supportsDocuments ? <Text style={styles.listLabel}>Documents</Text> : null}
+                {service.supportsPayment ? <Text style={styles.listLabel}>Paiement</Text> : null}
+                {row("Contacter l’assistance", "Aide sur ce service", "message", () => {
+                  onNavigate("SUPPORT");
+                })}
+              </View>,
+            )}
+            {empty(
+              "Démarche non engagée",
+              "Le catalogue publie les capacités de cet organisme. Aucune demande officielle ni paiement ne sera envoyé depuis cette fiche.",
+            )}
+          </>
+        ) : (
+          empty("Fiche indisponible", "Cet organisme ne figure plus dans le catalogue courant.")
+        );
       break;
     case "my":
       content = (
@@ -853,10 +1014,10 @@ export function ServicesWorkspace({
             demo ? (
               <View style={styles.rows}>
                 {row("Électricité", "Compteur fictif · 4821", "fast", () => {
-                  go({ kind: "reference" });
+                  go({ kind: "reference", bill: "Électricité" });
                 })}
                 {row("Eau", "Contrat fictif · 9032", "activity", () => {
-                  go({ kind: "reference" });
+                  go({ kind: "reference", bill: "Eau" });
                 })}
                 {row("Mon véhicule", "Immatriculation fictive", "qr", () => {
                   go({ kind: "category", category: "VEHICLE" });
@@ -1070,25 +1231,39 @@ export function ServicesWorkspace({
       );
       break;
     case "reference":
-      content = demo ? (
-        <>
-          {field("Référence fictive", reference, setReference)}
-          {action(
-            "Consulter la facture fictive",
-            () => {
-              go({ kind: "confirmation" });
-            },
-            "primary",
-            !reference.trim(),
-          )}
-        </>
-      ) : (
-        empty(
-          "Choisissez d’abord un organisme",
-          "La saisie de référence doit être validée par l’organisme. Aucune référence n’est collectée ici.",
-          "ticket",
-        )
-      );
+      content =
+        demo && route.bill === undefined ? (
+          section(
+            "Choisir un type de facture",
+            <View style={styles.rows}>
+              {Object.keys(demoBills).map((label) =>
+                row(label, "Exemple", "receipt", () => {
+                  const bill = resolveDemoBill(label);
+                  if (bill) go({ kind: "reference", bill });
+                }),
+              )}
+            </View>,
+          )
+        ) : demo && route.bill !== undefined ? (
+          <>
+            <Text style={styles.label}>{demoBills[route.bill].label}</Text>
+            {field("Référence fictive", reference, setReference)}
+            {action(
+              "Consulter la facture fictive",
+              () => {
+                go({ kind: "confirmation", purchase: route.bill ?? "Électricité" });
+              },
+              "primary",
+              !reference.trim(),
+            )}
+          </>
+        ) : (
+          empty(
+            "Choisissez d’abord un organisme",
+            "La saisie de référence doit être validée par l’organisme. Aucune référence n’est collectée ici.",
+            "ticket",
+          )
+        );
       break;
     case "scan":
       content = demo ? (
@@ -1358,38 +1533,20 @@ export function ServicesWorkspace({
 
   return (
     <View style={styles.screen}>
-      <View style={styles.top}>
-        {route.kind !== "home" ? (
-          <MotionPressable accessibilityLabel="Retour" onPress={back} style={styles.iconButton}>
+      {route.kind !== "home" ? (
+        <View style={styles.top}>
+          <GlassActionButton
+            accessibilityLabel="Retour"
+            onPress={back}
+            accentColor={palette.accent}
+          >
             {icon("chevronLeft", palette.text)}
-          </MotionPressable>
-        ) : null}
-        <Text accessibilityRole="header" style={styles.title} numberOfLines={1}>
-          {title}
-        </Text>
-        {route.kind === "home" ? (
-          <>
-            <MotionPressable
-              accessibilityLabel="Scanner"
-              onPress={() => {
-                go({ kind: "scan" });
-              }}
-              style={styles.iconButton}
-            >
-              {icon("qr", palette.text)}
-            </MotionPressable>
-            <MotionPressable
-              accessibilityLabel="Notifications Services"
-              onPress={() => {
-                go({ kind: "notifications" });
-              }}
-              style={styles.iconButton}
-            >
-              {icon("message", palette.text)}
-            </MotionPressable>
-          </>
-        ) : null}
-      </View>
+          </GlassActionButton>
+          <Text accessibilityRole="header" style={styles.title} numberOfLines={1}>
+            {title}
+          </Text>
+        </View>
+      ) : null}
       {demo ? (
         <View style={styles.demoStrip}>
           <Text style={styles.kicker}>MODE DÉMONSTRATION</Text>
@@ -1518,16 +1675,16 @@ interface Palette {
   selected: string;
 }
 const darkPalette: Palette = {
-  background: "#08090B",
-  surface: "#18191D",
-  raised: "#232429",
-  border: "#2A2B31",
-  text: "#F5F5F6",
-  muted: "#ADAEB7",
-  accent: "#D5BE91",
-  jade: "#78D0B7",
-  cta: "#F5F5F6",
-  ctaText: "#141417",
+  background: colors.background,
+  surface: colors.surface,
+  raised: colors.surfaceRaised,
+  border: colors.border,
+  text: colors.text,
+  muted: colors.textMuted,
+  accent: clientSpaceThemes.services.accent,
+  jade: colors.success,
+  cta: colors.primary,
+  ctaText: colors.primaryText,
   selected: "#D5BE91",
 };
 const lightPalette: Palette = {
@@ -1545,6 +1702,8 @@ const lightPalette: Palette = {
 };
 function makeStyles(p: Palette) {
   return StyleSheet.create({
+    pageTitle: { color: p.text, fontSize: 24, fontWeight: "800", letterSpacing: -0.65 },
+    searchControls: { flexDirection: "row", alignItems: "center", gap: 7 },
     screen: { flex: 1, backgroundColor: p.background },
     top: {
       minHeight: 54,
@@ -1561,6 +1720,7 @@ function makeStyles(p: Palette) {
     section: { gap: 8 },
     sectionTitle: { color: p.text, fontSize: 17, fontWeight: "800", letterSpacing: -0.3 },
     hero: {
+      overflow: "hidden",
       flexDirection: "row",
       alignItems: "center",
       gap: 12,

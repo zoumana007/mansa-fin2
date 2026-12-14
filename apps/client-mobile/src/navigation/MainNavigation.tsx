@@ -408,7 +408,7 @@ export function MainNavigation({
 
   const headerProfileInitials = profileInitials(clientProfile);
   const header =
-    isPrimaryTab(active) && active !== "Services" && mansaPlusJourney === null ? (
+    isPrimaryTab(active) && mansaPlusJourney === null ? (
       <ClientSpaceHeader
         {...(headerProfileInitials === undefined ? {} : { profileInitials: headerProfileInitials })}
         {...(avatar?.scope === appearanceScope ? { profilePhoto: avatar.uri } : {})}
@@ -444,12 +444,18 @@ export function MainNavigation({
                       openFinanceView("Analyse");
                     },
                   }
-                : {
+                : active === "Mansa+"
+                  ? {
                       accessibilityLabel: "Ouvrir Mansa Points",
                       icon: "plus",
                       onPress: () => {
                         openFeature("MansaPoints", "Mansa+");
                       },
+                    }
+                  : {
+                      accessibilityLabel: "Ouvrir mes services",
+                      icon: "services",
+                      onPress: () => { openFeature("MesServices", "Services"); },
                     }
         }
         secondaryAction={
