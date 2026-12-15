@@ -86,7 +86,7 @@ Enumération recommandée `CampaignType` :
 
 Le type influe sur les justificatifs, les plafonds, les règles KYC/KYB, la visibilité, les moyens de paiement autorisés, les règles de retrait et les contrôles de fraude.
 
-### 5.1 Projets d’intérêt public — proposition à valider
+### 5.1 Projets d’intérêt public — parcours validé
 
 Exemple : une collectivité propose la réhabilitation d’une route. Le parcours
 ci-dessous décrit une **contribution volontaire sans rendement**. Ce n’est ni

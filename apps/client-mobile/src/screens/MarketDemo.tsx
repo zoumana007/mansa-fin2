@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
-import { MotionPressable } from "@mansa/mobile-ui";
+import { StyleSheet, Text, TextInput, View } from "react-native";
+import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 import Svg, { Circle, Defs, LinearGradient, Line, Path, Stop } from "react-native-svg";
 import { MansaIcon } from "../components/MansaIcon";
 import { colors, clientSpaceThemes } from "../theme/tokens";
@@ -118,12 +118,96 @@ export function MarketDemo() {
   const [asset, setAsset] = useState<Asset>(catalog[0]);
   const [saved, setSaved] = useState<readonly string[]>([]);
   const [watchlist, setWatchlist] = useState(false);
+  const [tab, setTab] = useState("Marchés");
+  const [target, setTarget] = useState("");
+  const [alerts, setAlerts] = useState<{ asset: Asset; target: number }[]>([]);
+  const [showProject, setShowProject] = useState(false);
+  const [sample, setSample] = useState<number | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+  const threshold = Number(target.trim().replace(",", "."));
+  const validTarget = Number.isFinite(threshold) && threshold > 0;
+  const series = demoSeries(asset, period);
   const isSaved = saved.includes(asset[1]);
   const visible = watchlist
     ? catalog.filter((item) => saved.includes(item[1]))
     : catalog.filter((item) => item[0] === group);
   return (
     <View style={styles.section}>
+      <GlassPanel accentColor={accent}>
+      <View style={styles.group} accessibilityRole="tablist">
+        {["Marchés", "Portefeuille", "Alertes", "Projets citoyens"].map((item) => (
+          <MotionPressable key={item} accessibilityRole="tab" accessibilityState={{ selected: tab === item }} style={[styles.chip, tab === item && styles.active]} onPress={() => setTab(item)}>
+            <Text style={styles.chipText}>{item}</Text>
+          </MotionPressable>
+        ))}
+      </View>
+      </GlassPanel>
+      {tab === "Portefeuille" ? (
+        <View style={styles.card}>
+          <Text style={styles.eyebrow}>PORTEFEUILLE SIMULÉ</Text>
+          <Text style={styles.value}>2 222 pts</Text>
+          <Text style={styles.muted}>+222 pts depuis l’ouverture · aucune position réelle</Text>
+          <Text style={styles.heading}>Positions</Text>
+          {[catalog[2], catalog[4], catalog[8]].map((item, index) => (
+            <MotionPressable key={item[1]} style={styles.assetRow} onPress={() => { setAsset(item); setGroup(item[0]); setWatchlist(false); setTab("Marchés"); }}>
+              <Text style={[styles.label, styles.copy]}>{item[1]}</Text>
+              <Text style={styles.label}>{item[3] * [10, 7, 3][index]!} pts</Text>
+            </MotionPressable>
+          ))}
+          <Text style={styles.heading}>Activité</Text>
+          <Text style={styles.muted}>12 déc. · Achat simulé de 3 titres Horizon Court Terme</Text>
+          <Text style={styles.muted}>5 déc. · Achat simulé de 7 parts Panier Monde</Text>
+          <Text style={styles.muted}>1 déc. · Achat simulé de 10 actions Kora Énergies</Text>
+        </View>
+      ) : tab === "Alertes" ? (
+        <View style={styles.card}>
+          <Text style={styles.eyebrow}>ALERTES SIMULÉES</Text>
+          <Text style={styles.heading}>{asset[1]}</Text>
+          <Text style={styles.muted}>Cours fictif : {asset[3]} pts. Changez d’actif dans Marchés.</Text>
+          <TextInput value={target} onChangeText={setTarget} keyboardType="decimal-pad" placeholder="Seuil en points" placeholderTextColor={colors.textMuted} accessibilityLabel="Seuil en points" style={[styles.assetRow, styles.label]} />
+          <MotionPressable disabled={!validTarget} accessibilityState={{ disabled: !validTarget }} style={[styles.chip, validTarget && styles.active]} onPress={() => {
+            if (!validTarget) return;
+            setAlerts((items) => [...items.filter((item) => item.asset !== asset), { asset, target: threshold }]);
+            setTarget("");
+          }}>
+            <Text style={styles.chipText}>Enregistrer le seuil</Text>
+          </MotionPressable>
+          {alerts.map((item) => (
+            <View key={item.asset[1]} style={styles.assetRow}>
+              <Text style={[styles.label, styles.copy]}>{item.asset[1]} · {item.target} pts</Text>
+              <MotionPressable style={styles.chip} accessibilityLabel={`Supprimer l’alerte pour ${item.asset[1]}`} onPress={() => setAlerts((items) => items.filter((entry) => entry !== item))}><Text style={styles.chipText}>Supprimer</Text></MotionPressable>
+            </View>
+          ))}
+          <Text style={styles.muted}>Seuils conservés pendant la démo ; aucune notification réelle.</Text>
+        </View>
+      ) : tab === "Projets citoyens" ? (
+        <View style={styles.card}>
+          <Text style={styles.eyebrow}>IMPACT LOCAL · CAS FICTIF</Text>
+          <Text accessibilityRole="header" style={styles.heading}>Une route pour relier Kounda</Text>
+          <Text style={styles.muted}>Réhabilitation de 4 km pour faciliter l’accès au marché, à l’école et au centre de santé.</Text>
+          {([["Financement confirmé", "18 600 000 / 30 000 000 FCFA", "62%"], ["Avancement des travaux", "Terrassement en cours", "35%"]] as const).map(([label, detail, progress]) => (
+            <View key={label} style={styles.copy}>
+              <Text style={styles.label}>{label} · {progress}</Text>
+              <Text style={styles.muted}>{detail}</Text>
+              <View style={styles.track}><View style={[styles.progress, { width: progress }]} /></View>
+            </View>
+          ))}
+          <MotionPressable style={styles.chip} accessibilityState={{ expanded: showProject }} onPress={() => setShowProject((value) => !value)}><Text style={styles.chipText}>{showProject ? "Replier le dossier" : "Voir le dossier et les étapes"}</Text></MotionPressable>
+          {showProject ? <>
+            <Text style={styles.label}>Dossier fictif · Commune de Kounda</Text>
+            <Text style={styles.muted}>Budget total : 42 000 000 FCFA, dont 12 000 000 FCFA de cofinancement communal. Fonds versés : 6 000 000 FCFA.</Text>
+            <Text style={styles.label}>Étapes</Text>
+            <Text style={styles.muted}>✓ Étude et tracé · En cours : terrassement · À venir : revêtement et réception</Text>
+            <Text style={styles.muted}>Scénario : si le projet est annulé avant versement, les contributions non libérées sont restituées selon les conditions de la collecte.</Text>
+            <View style={styles.group}>
+              {[1000, 5000, 10000].map((amount) => <MotionPressable key={amount} style={[styles.chip, sample === amount && styles.active]} accessibilityState={{ selected: sample === amount }} onPress={() => { setSample(amount); setConfirmed(false); }}><Text style={styles.chipText}>{amount} FCFA</Text></MotionPressable>)}
+            </View>
+            {sample !== null && !confirmed ? <MotionPressable style={[styles.chip, styles.active]} onPress={() => setConfirmed(true)}><Text style={styles.chipText}>Simuler une contribution</Text></MotionPressable> : null}
+            {confirmed ? <Text accessibilityLiveRegion="polite" style={styles.label}>Simulation de {sample} FCFA terminée. Aucun débit.</Text> : null}
+          </> : null}
+          <Text style={styles.muted}>Contribution volontaire, sans rendement. Aucun encaissement dans la démo.</Text>
+        </View>
+      ) : <>
       <View style={styles.card}>
         <Text style={styles.eyebrow}>MODE DÉMONSTRATION</Text>
         <View style={styles.row}>
@@ -174,6 +258,8 @@ export function MarketDemo() {
         <Text style={styles.muted}>
           Courbe synthétique · ni cotation réelle, ni conseil, ni ordre.
         </Text>
+        <Text style={styles.label}>Sur la période : {Math.min(...series).toFixed(1)}–{Math.max(...series).toFixed(1)} pts</Text>
+        <MotionPressable style={styles.chip} onPress={() => setTab("Alertes")}><Text style={styles.chipText}>Créer une alerte sur cet actif</Text></MotionPressable>
       </View>
       <View style={styles.row}>
         <Text accessibilityRole="header" style={[styles.heading, styles.copy]}>
@@ -232,6 +318,7 @@ export function MarketDemo() {
       ) : (
         <Text style={styles.muted}>Ajoute un exemple avec le cœur pour le retrouver ici.</Text>
       )}
+      </>}
     </View>
   );
 }
@@ -284,4 +371,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   spark: { width: 65 },
+  track: { height: 6, borderRadius: 3, backgroundColor: colors.surface, overflow: "hidden" },
+  progress: { height: 6, backgroundColor: accent, borderRadius: 3 },
 });
