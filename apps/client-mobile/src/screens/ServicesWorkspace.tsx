@@ -522,22 +522,10 @@ export function ServicesWorkspace({
     case "home":
       content = (
         <>
-          <Text accessibilityRole="header" style={styles.pageTitle}>
-            Services
-          </Text>
           <View style={styles.searchControls}>
-            <MotionPressable
-              accessibilityRole="search"
-              accessibilityLabel="Rechercher un service"
-              onPress={() => {
-                go({ kind: "search" });
-              }}
-              style={styles.field}
-              containerStyle={styles.copy}
-            >
-              {icon("search", palette.muted, 18)}
-              <Text style={styles.body}>Rechercher un service</Text>
-            </MotionPressable>
+            <Text accessibilityRole="header" style={[styles.pageTitle, styles.copy]}>
+              Services
+            </Text>
             <GlassActionButton
               accessibilityLabel="Scanner"
               accentColor={palette.accent}
@@ -563,6 +551,20 @@ export function ServicesWorkspace({
             "ticket",
             "MANSA SERVICES",
           )}
+          <MotionPressable
+            accessibilityLabel="Explorer le catalogue Services"
+            onPress={() => {
+              go({ kind: "search" });
+            }}
+            style={styles.catalogueEntry}
+          >
+            <View style={styles.iconBox}>{icon("services", palette.accent, 19)}</View>
+            <View style={styles.copy}>
+              <Text style={styles.label}>Explorer le catalogue</Text>
+              <Text style={styles.muted}>Démarches, fournisseurs et organismes</Text>
+            </View>
+            {icon("chevronRight", palette.accent, 17)}
+          </MotionPressable>
           <View style={styles.grid}>
             {(
               [
@@ -608,6 +610,7 @@ export function ServicesWorkspace({
               </MotionPressable>
             ))}
           </View>
+          {favorites.length ? section("Mes favoris", shortcutGrid(orderedFavorites)) : null}
           {section(
             "Explorer",
             <View style={styles.grid}>
@@ -625,7 +628,6 @@ export function ServicesWorkspace({
               })}
             </View>,
           )}
-          {favorites.length ? section("Mes favoris", shortcutGrid(orderedFavorites)) : null}
           {section("Services du quotidien", shortcutGrid(serviceShortcuts.slice(0, 6)))}
           {section("Services publics", shortcutGrid(serviceShortcuts.slice(6)))}
           {section(
@@ -647,7 +649,7 @@ export function ServicesWorkspace({
           )}
           {message && !demo ? empty("Catalogue Services", message) : null}
           {retry && !demo ? action("Réessayer", retry) : null}
-          {action(demo ? "Quitter la démonstration" : "Explorer en démonstration", toggleDemo)}
+          {!demo ? action("Explorer en démonstration", toggleDemo) : null}
           {action(
             followSystem ? "Revenir à l’apparence Mansa" : "Suivre l’apparence du téléphone",
             () => {
@@ -828,6 +830,19 @@ export function ServicesWorkspace({
                 )
               : directory(services.filter((item) => item.category === category)),
           )}
+          {!demo
+            ? row(
+                "Voir un parcours en démonstration",
+                "Exemples fictifs propres à cet univers",
+                universe.icon,
+                () => {
+                  feedback();
+                  setDemo(true);
+                  setPath([{ kind: "home" }, { kind: "category", category }]);
+                  scroll.current?.scrollTo({ y: 0, animated: false });
+                },
+              )
+            : null}
         </>
       );
       break;
@@ -1704,6 +1719,17 @@ function makeStyles(p: Palette) {
   return StyleSheet.create({
     pageTitle: { color: p.text, fontSize: 24, fontWeight: "800", letterSpacing: -0.65 },
     searchControls: { flexDirection: "row", alignItems: "center", gap: 7 },
+    catalogueEntry: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      padding: 10,
+      minHeight: 55,
+      borderRadius: 16,
+      backgroundColor: p.surface,
+      borderColor: p.border,
+      borderWidth: StyleSheet.hairlineWidth,
+    },
     screen: { flex: 1, backgroundColor: p.background },
     top: {
       minHeight: 54,

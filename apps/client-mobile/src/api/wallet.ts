@@ -105,13 +105,18 @@ export async function getWalletSnapshot(
   session: ClientSession,
   fetcher: Fetcher = fetch,
 ): Promise<WalletSnapshot> {
-  const walletPath = `/v1/wallets/me/${encodeURIComponent(session.payerWalletId)}`;
   const [balance, history] = await Promise.all([
     getClientWalletBalance(session, fetcher),
-    get<WalletHistoryEntry[]>(session, `${walletPath}/history`, fetcher),
+    getClientWalletHistory(session, fetcher),
   ]);
-  validateHistoryPrecision(history);
   return { balance, history };
+}
+
+export async function getClientWalletHistory(session: ClientSession, fetcher: Fetcher = fetch) {
+  const path = `/v1/wallets/me/${encodeURIComponent(session.payerWalletId)}/history`;
+  const history = await get<WalletHistoryEntry[]>(session, path, fetcher);
+  validateHistoryPrecision(history);
+  return history;
 }
 
 export async function getClientWalletBalance(session: ClientSession, fetcher: Fetcher = fetch) {

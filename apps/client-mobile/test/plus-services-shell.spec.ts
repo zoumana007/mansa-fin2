@@ -14,7 +14,8 @@ void test("nested Mansa+ journeys return to their parent and Services links to r
   ]);
   assert.match(navigation, /setMansaPlusPath\(\(path\) => path\.slice\(0, -1\)\)/);
   assert.match(navigation, /setActive\("ServicesDocuments"\)/);
-  assert.match(services, /accessibilityLabel="Rechercher un service"/);
+  assert.match(services, /accessibilityLabel="Explorer le catalogue Services"/);
+  assert.match(services, /field\("Rechercher un service…"/);
   assert.match(services, /organizationName/);
 });
 
