@@ -86,6 +86,35 @@ Enumération recommandée `CampaignType` :
 
 Le type influe sur les justificatifs, les plafonds, les règles KYC/KYB, la visibilité, les moyens de paiement autorisés, les règles de retrait et les contrôles de fraude.
 
+### 5.1 Projets d’intérêt public — proposition à valider
+
+Exemple : une collectivité propose la réhabilitation d’une route. Le parcours
+ci-dessous décrit une **contribution volontaire sans rendement**. Ce n’est ni
+un impôt, ni un prêt, ni une vente de titres, ni une promesse de réalisation.
+
+- **Dépôt par l’institution** : formulaire dans son espace autorisé avec
+  titre, description, territoire, photos autorisées, porteur et bénéficiaire
+  vérifiables, budget total, montant recherché, échéance, étapes et justificatifs.
+  La soumission crée un brouillon ; elle ne publie rien et ne collecte rien.
+- **Revue MANSA Control** : rôles distincts pour le dépôt et l’approbation ;
+  vérifier le mandat, la destination des fonds, le droit d’utiliser les images
+  et les conditions applicables avant activation par pays. Seule une version
+  approuvée est publiée ; une modification de l’objectif ou du bénéficiaire
+  exige une nouvelle revue.
+- **Fiche citoyenne** : entrée proposée dans Finances, « Projets citoyens ».
+  Afficher le porteur, l’utilisation prévue, les jalons, le montant réellement
+  confirmé et les règles si l’objectif n’est pas atteint. Séparer progression
+  de la collecte et avancement des travaux. L’identité des contributeurs
+  n’est pas publique par défaut.
+- **Traçabilité** : réutiliser le moteur de collecte et le ledger ; publier
+  les mises à jour et justificatifs de jalons expurgés des données privées.
+  Prévoir des versements par étapes si autorisés, une procédure de suspension
+  et les règles de remboursement si un projet est annulé.
+- **Première livraison** : catalogue et fiche en démo, parcours institution
+  et aperçu Control sans argent réel. Aucun bouton de contribution réelle
+  avant validation du cadre, de la destination des fonds et du flux de bout
+  en bout.
+
 ## 6. Visibilité
 
 `Visibility` :
