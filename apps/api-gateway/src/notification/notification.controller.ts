@@ -9,11 +9,10 @@ import {
   Query,
   Req,
 } from "@nestjs/common";
-import { ApiCreatedResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
+import { ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { RequirePermissions, RequireSelfPermissions } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import {
-  CreateNotificationDto,
   ListNotificationPageDto,
   UpdateNotificationPreferenceDto,
 } from "./dto/notification.dto.js";
@@ -83,12 +82,6 @@ export class NotificationController {
     @Req() request: AuthenticatedRequest,
   ) {
     return this.notifications.archiveSelf(id, request.authentication.userId);
-  }
-  @Post()
-  @RequirePermissions(NOTIFICATION_PERMISSIONS.send)
-  @ApiCreatedResponse()
-  create(@Body() input: CreateNotificationDto, @Req() request: AuthenticatedRequest) {
-    return this.notifications.create(input, request.authentication.userId);
   }
   @Get("audit")
   @RequirePermissions(NOTIFICATION_PERMISSIONS.auditRead)

@@ -154,12 +154,15 @@ async function request<T>(
   session: ClientSession,
   path: string,
   fetcher: Fetcher,
-  options?: { body: unknown; method: "POST" | "PATCH" },
+  options?: { body: unknown; method: "POST" | "PATCH"; idempotencyKey?: string },
 ): Promise<T> {
   const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}${path}`, {
     method: options?.method ?? "GET",
     headers: {
       authorization: `Bearer ${session.accessToken}`,
+      ...(options?.idempotencyKey === undefined
+        ? {}
+        : { "Idempotency-Key": options.idempotencyKey }),
       ...(options === undefined ? {} : { "content-type": "application/json" }),
     },
     ...(options === undefined ? {} : { body: JSON.stringify(options.body) }),
@@ -481,7 +484,7 @@ async function requestPrivateTransfer<T = unknown>(
   session: ClientSession,
   path: string,
   fetcher: Fetcher,
-  options?: { body: unknown; method: "POST" | "PATCH" },
+  options?: { body: unknown; method: "POST" | "PATCH"; idempotencyKey?: string },
 ): Promise<T> {
   const runtime = { ...session, apiBaseUrl: walletStatementApiBaseUrl(session) };
   return withDocumentRequestDeadline((signal) =>
@@ -684,7 +687,7 @@ export async function sendExpenseShareParticipantRequest(
     session,
     `/v1/transfers/expense-shares/${encodeURIComponent(ref)}/send/${encodeURIComponent(participantId)}`,
     fetcher,
-    { method: "POST", body: {} },
+    { method: "POST", body: {}, idempotencyKey: `expense-send:${participantId}` },
   );
   if (
     typeof result !== "object" ||
@@ -791,7 +794,12 @@ export function createMansaTransfer(
   input: Omit<PendingMansaTransfer, "reviewedTransferId">,
   fetcher: Fetcher = fetch,
 ): Promise<ClientTransfer> {
-  return requestPrivateTransfer(session, "/v1/transfers/mansa", fetcher, {
+  const withIdempotencyHeader: Fetcher = (url, init) => {
+    const headers = new Headers(init?.headers);
+    headers.set("Idempotency-Key", input.idempotencyKey);
+    return fetcher(url, { ...init, headers });
+  };
+  return requestPrivateTransfer(session, "/v1/transfers/mansa", withIdempotencyHeader, {
     method: "POST",
     body: input,
   });
@@ -1037,10 +1045,15 @@ export function acceptClientPaymentRequest(
   },
   fetcher: Fetcher = fetch,
 ): Promise<ClientPaymentRequest> {
+  const withIdempotencyHeader: Fetcher = (url, init) => {
+    const headers = new Headers(init?.headers);
+    headers.set("Idempotency-Key", input.idempotencyKey);
+    return fetcher(url, { ...init, headers });
+  };
   return requestPrivateTransfer(
     session,
     `/v1/transfers/payment-requests/${encodeURIComponent(publicReference)}/accept`,
-    fetcher,
+    withIdempotencyHeader,
     { method: "POST", body: input },
   );
 }

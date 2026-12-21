@@ -138,6 +138,7 @@ void test("QR payment preserves the caller idempotency key and surfaces API conf
   let sentBody = "";
   const successFetcher = ((_input: URL | RequestInfo, init?: RequestInit) => {
     if (typeof init?.body !== "string") assert.fail("QR payment body must be JSON");
+    assert.equal(new Headers(init.headers).get("idempotency-key"), key);
     sentBody = init.body;
     return Promise.resolve(
       new Response(

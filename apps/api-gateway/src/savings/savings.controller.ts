@@ -1,4 +1,14 @@
-import { Body, Controller, Get, Header, Param, ParseUUIDPipe, Post, Req } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  Headers,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Req,
+} from "@nestjs/common";
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 
 import { RequireAuthenticated } from "../security/access.decorators.js";
@@ -93,8 +103,15 @@ export class SavingsController {
     @Param("vaultId", new ParseUUIDPipe()) vaultId: string,
     @Body() input: SavingsVaultMovementDto,
     @Req() request: AuthenticatedRequest,
+    @Headers("idempotency-key") key?: string,
   ) {
-    return this.savings.fund(request.authentication.userId, vaultId, input);
+    return this.savings.movementIdempotent(
+      request.authentication.userId,
+      vaultId,
+      input,
+      key,
+      false,
+    );
   }
 
   @Post(":vaultId/withdraw")
@@ -102,8 +119,15 @@ export class SavingsController {
     @Param("vaultId", new ParseUUIDPipe()) vaultId: string,
     @Body() input: SavingsVaultMovementDto,
     @Req() request: AuthenticatedRequest,
+    @Headers("idempotency-key") key?: string,
   ) {
-    return this.savings.withdraw(request.authentication.userId, vaultId, input);
+    return this.savings.movementIdempotent(
+      request.authentication.userId,
+      vaultId,
+      input,
+      key,
+      true,
+    );
   }
 
   @Post(":vaultId/status")

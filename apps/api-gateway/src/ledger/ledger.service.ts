@@ -9,6 +9,7 @@ import {
 
 import { PrismaService } from "../database/prisma.service.js";
 import { isSerializationConflict } from "../database/serialization-retry.js";
+import { isProtectedLedgerBalanceViolation } from "../database/protected-ledger-balance.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import type { CreateLedgerAccountDto, PostLedgerTransactionDto } from "./dto/ledger.dto.js";
 import { assertBalanced } from "./ledger-policy.js";
@@ -175,6 +176,8 @@ export class LedgerService {
       );
       return transaction;
     } catch (error) {
+      if (isProtectedLedgerBalanceViolation(error))
+        throw new ConflictException("Insufficient available balance at transaction commit");
       if (isSerializationConflict(error))
         throw new ConflictException("Ledger transaction was modified concurrently; retry safely");
       if (!isUniqueConstraintError(error)) throw error;

@@ -132,6 +132,7 @@ async function request<T>(
   body?: unknown,
   fetcher: Fetcher = fetch,
   timeoutMs?: number,
+  idempotencyKey?: string,
 ): Promise<T> {
   // Bound headers and JSON together, even when the native transport ignores abort.
   // Timeout is uncertainty, never proof that a financial operation was cancelled.
@@ -144,6 +145,7 @@ async function request<T>(
       redirect: "error",
       headers: {
         authorization: `Bearer ${session.accessToken}`,
+        ...(idempotencyKey === undefined ? {} : { "Idempotency-Key": idempotencyKey }),
         ...(body === undefined ? {} : { "content-type": "application/json" }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -245,6 +247,7 @@ export async function fundClientSavingsVault(
       input,
       fetcher,
       timeoutMs,
+      input.idempotencyKey,
     ),
   );
 }
@@ -264,6 +267,7 @@ export async function withdrawClientSavingsVault(
       input,
       fetcher,
       timeoutMs,
+      input.idempotencyKey,
     ),
   );
 }

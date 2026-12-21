@@ -227,7 +227,7 @@ export class NotificationService {
       if (notification.status === "ARCHIVED") return notification;
       const archived = await database.notification.update({
         where: { id },
-        data: { status: "ARCHIVED" },
+        data: { status: "ARCHIVED", readAt: null },
       });
       await database.notificationAudit.create({
         data: { notificationId: id, actorUserId: userId, action: "notification.archive" },

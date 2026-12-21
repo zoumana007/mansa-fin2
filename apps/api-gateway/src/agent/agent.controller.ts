@@ -1,4 +1,15 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Req } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  Headers,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Req,
+} from "@nestjs/common";
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 
 import {
@@ -106,8 +117,12 @@ export class AgentController {
   @RequireAgentAccess()
   @RequireSelfPermissions(AGENT_PERMISSIONS.depositCreate)
   @ApiCreatedResponse()
-  createCashDeposit(@Body() input: CreateCashDepositDto, @Req() request: AuthenticatedRequest) {
-    return this.agents.createCashDeposit(input, request.authentication.userId);
+  createCashDeposit(
+    @Body() input: CreateCashDepositDto,
+    @Req() request: AuthenticatedRequest,
+    @Headers("idempotency-key") key?: string,
+  ) {
+    return this.agents.createCashDepositIdempotent(input, request.authentication.userId, key);
   }
 
   @Get("agent/transactions")
@@ -139,6 +154,7 @@ export class AgentController {
 
   @Public()
   @Get("cash-receipts/verify/:verificationCode")
+  @Header("Cache-Control", "private, no-store")
   @ApiOkResponse()
   verifyReceipt(@Param("verificationCode") verificationCode: string) {
     return this.agents.verifyReceipt(verificationCode);
@@ -162,8 +178,9 @@ export class AgentController {
   executeCashWithdrawal(
     @Body() input: ExecuteCashWithdrawalDto,
     @Req() request: AuthenticatedRequest,
+    @Headers("idempotency-key") key?: string,
   ) {
-    return this.agents.executeCashWithdrawal(input, request.authentication.userId);
+    return this.agents.executeCashWithdrawalIdempotent(input, request.authentication.userId, key);
   }
 
   @Post("agent-fee-rules")

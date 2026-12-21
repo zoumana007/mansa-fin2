@@ -220,7 +220,7 @@ void test("client can atomically cancel only its own active withdrawal authoriza
     cashAgentId: "agent-1",
     actorUserId: "user-1",
     action: "client.cash_withdrawal_authorization.cancel",
-    oldValue: { status: "ACTIVE" },
+    previousValue: { status: "ACTIVE" },
     newValue: { status: "CANCELLED" },
   });
   assert.equal(result.status, "CANCELLED");

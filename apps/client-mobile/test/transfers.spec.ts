@@ -277,7 +277,10 @@ void test("Mansa transfer submission and recovery share a private transport", as
     idempotencyKey: "transfer-key",
   };
   const fetcher = privateTransferReply({ transfer: null });
-  await createMansaTransfer(privateTransferSession, command, fetcher);
+  await createMansaTransfer(privateTransferSession, command, (url, init) => {
+    assert.equal(new Headers(init?.headers).get("idempotency-key"), command.idempotencyKey);
+    return fetcher(url, init);
+  });
   await reconcileMansaTransfer(privateTransferSession, command, fetcher);
   await reconfirmReviewedMansaTransfer(privateTransferSession, "transfer", command, fetcher);
   await assert.rejects(
@@ -352,6 +355,8 @@ void test("payment request decisions use authenticated, reference-scoped routes"
     const url =
       typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     if (typeof init?.body !== "string") assert.fail("Decision request must contain JSON");
+    if (url.endsWith("/accept"))
+      assert.equal(new Headers(init.headers).get("idempotency-key"), "accept-key");
     assert.equal(new Headers(init.headers).get("authorization"), "Bearer access-token");
     calls.push({ url, body: JSON.parse(init.body) as Record<string, unknown> });
     const status = url.endsWith("/decline")

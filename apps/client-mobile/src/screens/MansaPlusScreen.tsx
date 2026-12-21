@@ -1269,7 +1269,7 @@ const styles = StyleSheet.create({
     minWidth: 196,
     padding: spacing.sm,
   },
-  miniCard: { flexGrow: 1, minHeight: 136, minWidth: "47%", padding: spacing.md },
+  miniCard: { flexGrow: 1, minHeight: 112, minWidth: "47%", padding: spacing.sm },
   itemTopLine: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
   itemIcon: {
     alignItems: "center",

@@ -142,6 +142,7 @@ function createHarness(
       findFirst: () => Promise.resolve(recipient),
     },
     transfer: {
+      findUnique: () => Promise.resolve(committedTransfer),
       findFirst: () =>
         Promise.resolve(
           options.reviewedTransfer

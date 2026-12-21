@@ -7,6 +7,25 @@ datasource db {
   provider = "postgresql"
 }
 
+// Authenticated user ID is recorded as a scalar to avoid changing User relations.
+// The record and financial effect must be committed in the same transaction.
+model FinancialIdempotencyRecord {
+  id                 String   @id @default(uuid()) @db.Uuid
+  userId             String   @map("user_id") @db.Uuid
+  route              String   @db.VarChar(240)
+  keyHash            String   @map("key_hash") @db.Char(64)
+  requestHash        String   @map("request_hash") @db.Char(64)
+  fingerprintVersion Int      @default(1) @map("fingerprint_version")
+  state              String   @default("PENDING") @db.VarChar(20)
+  responseStatus     Int?     @map("response_status")
+  responseBody       Json?    @map("response_body") @db.JsonB
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  completedAt        DateTime? @map("completed_at") @db.Timestamptz(6)
+
+  @@unique([userId, route, keyHash], map: "financial_idempotency_user_route_key")
+  @@map("financial_idempotency_records")
+}
+
 enum UserStatus {
   PENDING_VERIFICATION
   ACTIVE

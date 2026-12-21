@@ -75,6 +75,19 @@ test("transfer space exposes connected accessible routes and Control unavailabil
   assert.match(quickSheet, /keyboardShouldPersistTaps="handled"/);
   assert.match(quickSheet, /resolveMansaPhoneContacts\(\s*session,\s*\[recipient\.value\]/);
   assert.match(quickSheet, /onSendToRecipient\(match\.mansaIdentifier\)/);
-  assert.match(quickSheet, /else setUnavailableMode\(mode\)/);
+  assert.match(quickSheet, /setReview\(false\);\s*setSetupMode\(mode\)/);
+  assert.match(quickSheet, /APERÇU · Données fictives, service non raccordé/);
+  assert.match(quickSheet, /Aucun envoi ni frais réel/);
+  assert.match(quickSheet, /Voir le récapitulatif fictif/);
+  const preview = quickSheet.slice(
+    quickSheet.indexOf("{setup === null ? null : ("),
+    quickSheet.indexOf("</GlassPanel>", quickSheet.indexOf("{setup === null ? null : (")),
+  );
+  assert.ok(preview.length > 0);
+  assert.match(preview, /onPress=\{\(\) => setReview\(\(current\) => !current\)\}/);
+  assert.doesNotMatch(
+    preview,
+    /onSendToRecipient|onSelect|fetch\(|create.*Payment|execute.*Payment/,
+  );
   assert.doesNotMatch(quickSheet, /\? "M"/);
 });

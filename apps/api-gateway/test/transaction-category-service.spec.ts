@@ -141,7 +141,8 @@ void test("country detail returns only the exact payer debit entry for a scoped 
   });
   await service.homeCountryPayments("owner", "SN", now, "90", "2", "XOF");
   assert.equal(skip, 6);
-  assert.equal((scope as { currencyCode: string }).currencyCode, "XOF");
+  assert.ok("currencyCode" in scope);
+  assert.equal(scope.currencyCode, "XOF");
   await assert.rejects(
     service.homeCountryPayments("owner", "SN", now, "30", "-1"),
     /Invalid map history filters/,

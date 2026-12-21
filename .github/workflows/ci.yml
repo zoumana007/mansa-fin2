@@ -101,6 +101,9 @@ jobs:
       - name: Create isolated Prisma shadow database
         run: psql postgresql://postgres@localhost:5432/postgres -c "CREATE DATABASE mansa_quality_shadow"
 
+      - name: Check explicit API access policies
+        run: node --test tests/api-access-policy.test.mjs
+
       - name: Run quality gates
         env:
           NODE_OPTIONS: --max-old-space-size=4096

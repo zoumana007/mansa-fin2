@@ -40,6 +40,7 @@ void test("sending a missing collection request confirms the exact part and requ
         `https://api.mansa.test/v1/transfers/expense-shares/${reference}/send/${id}`,
       );
       assert.equal(init?.method, "POST");
+      assert.equal(new Headers(init.headers).get("Idempotency-Key"), `expense-send:${id}`);
       return Promise.resolve(Response.json(saved));
     }),
     { id, paymentRequestPublicReference },

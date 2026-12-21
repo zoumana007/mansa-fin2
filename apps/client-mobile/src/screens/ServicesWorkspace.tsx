@@ -1608,6 +1608,7 @@ function CalendarContents({
     month,
   );
   const example = demo && month.getFullYear() === 2026 && month.getMonth() === 11 && day === 18;
+  const exampleMonth = demo && month.getFullYear() === 2026 && month.getMonth() === 11;
   const leading = (month.getDay() + 6) % 7;
   const count = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
   const change = (delta: number) => {
@@ -1616,7 +1617,7 @@ function CalendarContents({
   };
   return (
     <>
-      <View style={styles.line}>
+      <View style={styles.calendarHeader}>
         <MotionPressable
           accessibilityLabel="Mois précédent"
           onPress={() => {
@@ -1626,7 +1627,9 @@ function CalendarContents({
         >
           <MansaIcon name="chevronLeft" color={palette.text} />
         </MotionPressable>
-        <Text style={styles.sectionTitle}>{monthLabel}</Text>
+        <Text accessibilityRole="header" style={styles.calendarMonth}>
+          {monthLabel}
+        </Text>
         <MotionPressable
           accessibilityLabel="Mois suivant"
           onPress={() => {
@@ -1649,7 +1652,7 @@ function CalendarContents({
         {Array.from({ length: count }, (_, index) => index + 1).map((value) => (
           <MotionPressable
             key={value}
-            accessibilityLabel={`${String(value)} ${monthLabel}`}
+            accessibilityLabel={`${String(value)} ${monthLabel}${exampleMonth && value === 18 ? ", échéance fictive" : ""}`}
             accessibilityState={{ selected: day === value }}
             onPress={() => {
               setDay(value);
@@ -1658,6 +1661,11 @@ function CalendarContents({
             style={[styles.dayButton, day === value && styles.daySelected]}
           >
             <Text style={[styles.label, day === value && styles.primaryLabel]}>{value}</Text>
+            {exampleMonth && value === 18 ? (
+              <View
+                style={[styles.calendarDot, day === value ? styles.calendarDotSelected : null]}
+              />
+            ) : null}
           </MotionPressable>
         ))}
       </View>
@@ -1741,7 +1749,7 @@ function makeStyles(p: Palette) {
     title: { flex: 1, color: p.text, fontSize: 24, fontWeight: "800", letterSpacing: -0.65 },
     iconButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
     up: { transform: [{ rotate: "180deg" }] },
-    content: { paddingHorizontal: 16, paddingTop: 6, paddingBottom: 24, gap: 16 },
+    content: { paddingHorizontal: 16, paddingTop: 6, paddingBottom: 24, gap: 12 },
     copy: { flex: 1, gap: 3 },
     section: { gap: 8 },
     sectionTitle: { color: p.text, fontSize: 17, fontWeight: "800", letterSpacing: -0.3 },
@@ -1750,7 +1758,7 @@ function makeStyles(p: Palette) {
       flexDirection: "row",
       alignItems: "center",
       gap: 12,
-      padding: 16,
+      padding: 12,
       backgroundColor: p.surface,
       borderRadius: 19,
       borderColor: p.border,
@@ -1762,8 +1770,8 @@ function makeStyles(p: Palette) {
       borderColor: p.accent,
       borderRadius: 13,
       transform: [{ rotate: "12deg" }],
-      width: 55,
-      height: 68,
+      width: 48,
+      height: 60,
       alignItems: "center",
       justifyContent: "center",
       marginRight: 6,
@@ -1885,18 +1893,48 @@ function makeStyles(p: Palette) {
       flexDirection: "row",
       flexWrap: "wrap",
       backgroundColor: p.surface,
-      borderRadius: 13,
-      paddingVertical: 5,
+      borderRadius: 22,
+      borderColor: p.border,
+      borderWidth: 1,
+      paddingVertical: 8,
+    },
+    calendarHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 8,
+      padding: 8,
+      borderRadius: 20,
+      backgroundColor: p.raised,
+      borderColor: p.border,
+      borderWidth: 1,
+    },
+    calendarMonth: {
+      flex: 1,
+      textAlign: "center",
+      color: p.text,
+      fontSize: 17,
+      fontWeight: "800",
+      textTransform: "capitalize",
     },
     dayCell: { width: "14.2857%", minHeight: 44, alignItems: "center", justifyContent: "center" },
     dayButton: {
-      minWidth: 40,
+      width: "100%",
       minHeight: 44,
       alignItems: "center",
       justifyContent: "center",
-      borderRadius: 9,
+      borderRadius: 22,
     },
-    daySelected: { backgroundColor: p.selected },
+    daySelected: { backgroundColor: p.cta },
+    calendarDot: {
+      position: "absolute",
+      bottom: 4,
+      width: 4,
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: p.accent,
+    },
+    calendarDotSelected: { backgroundColor: p.ctaText },
   });
 }
 const darkStyles = makeStyles(darkPalette);

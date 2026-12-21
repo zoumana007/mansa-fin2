@@ -112,12 +112,20 @@ test("purchase planner derives available funds from the authenticated wallet wit
   const plan = await service.purchasePlan("user-a", {
     walletId: "wallet-a",
     targetAmount: "100000",
-    targetDate: "2026-12-14T12:00:00.000Z",
+    targetDate: new Date(Date.now() + 14 * 86_400_000).toISOString(),
   });
   assert.equal(key, "purchasePlanner");
   assert.equal(plan.canBuyNow, true);
   assert.equal(plan.availableAmount, "120000");
   assert.equal("creditOffer" in plan, false);
+  await assert.rejects(
+    service.purchasePlan("user-a", {
+      walletId: "wallet-a",
+      targetAmount: "100000",
+      targetDate: new Date(Date.now() - 86_400_000).toISOString(),
+    }),
+    ConflictException,
+  );
 });
 
 test("project status changes and their audit are committed together", async () => {

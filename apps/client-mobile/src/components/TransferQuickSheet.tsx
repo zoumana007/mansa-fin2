@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Animated, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { GlassActionButton, GlassIdentityBubble, MotionPressable } from "@mansa/mobile-ui";
+import {
+  GlassActionButton,
+  GlassIdentityBubble,
+  GlassPanel,
+  MotionPressable,
+} from "@mansa/mobile-ui";
 import { ClientModal as Modal } from "./ClientModal";
 import { useClientSheetDrag } from "./useClientSheetDrag";
 import type { ClientRuntime } from "../api/client-session";
@@ -39,6 +44,36 @@ const modeIcons: Record<(typeof paymentModes)[number], MansaIconName> = {
   Groupe: "profile",
   Lien: "share",
 };
+const setupModes = {
+  "Mobile Money": {
+    icon: "services",
+    title: "Envoyer vers un mobile",
+    fields: [
+      ["Opérateur", "Réseau mobile · exemple"],
+      ["Destinataire", "Numéro mobile fictif"],
+      ["Montant d’exemple", "5 000 FCFA"],
+    ],
+  },
+  Banque: {
+    icon: "finance",
+    title: "Envoyer vers une banque",
+    fields: [
+      ["Établissement", "Banque de démonstration"],
+      ["Titulaire", "Awa Traoré · exemple"],
+      ["Compte", "Coordonnées fictives, non utilisables"],
+    ],
+  },
+  Carte: {
+    icon: "cards",
+    title: "Envoyer vers une carte",
+    fields: [
+      ["Destination", "Carte de démonstration"],
+      ["Carte", "•••• 2048 · exemple"],
+      ["Montant d’exemple", "10 000 FCFA"],
+    ],
+  },
+} as const;
+type SetupMode = keyof typeof setupModes;
 export function TransferQuickSheet({
   onClose,
   onSelect,
@@ -54,7 +89,11 @@ export function TransferQuickSheet({
   const [profile, setProfile] = useState<ClientProfile | null>(null);
   const [query, setQuery] = useState("");
   const [lookupError, setLookupError] = useState<string | null>(null);
-  const [unavailableMode, setUnavailableMode] = useState<string | null>(initialMode === "international" ? null : initialMode ?? null);
+  const [setupMode, setSetupMode] = useState<SetupMode | null>(
+    initialMode === "international" ? null : (initialMode ?? null),
+  );
+  const setup = setupMode === null ? null : setupModes[setupMode];
+  const [review, setReview] = useState(false);
   const [lookingUp, setLookingUp] = useState(false);
   const clipboard = useClipboardFeedback();
   const [mapOpen, setMapOpen] = useState(initialMode === "international");
@@ -276,10 +315,15 @@ export function TransferQuickSheet({
                   containerStyle={styles.modeCell}
                   key={mode}
                   onPress={() => {
-                    if (mode === "Groupe" || mode === "Mansa") {
+                    if (mode === "Groupe" || mode === "Mansa" || mode === "Lien") {
                       cancelLookup();
-                      onSelect(mode === "Groupe" ? "Dépenses" : "Envoyer");
-                    } else setUnavailableMode(mode);
+                      onSelect(
+                        mode === "Groupe" ? "Dépenses" : mode === "Lien" ? "Demander" : "Envoyer",
+                      );
+                    } else {
+                      setReview(false);
+                      setSetupMode(mode);
+                    }
                   }}
                   style={styles.modePill}
                 >
@@ -292,11 +336,38 @@ export function TransferQuickSheet({
                 </MotionPressable>
               ))}
             </View>
-            {unavailableMode === null ? null : (
-              <Text accessibilityLiveRegion="polite" style={styles.introBody}>
-                {unavailableMode} : aucun parcours actif depuis ce raccourci. Aucun paiement n’a été
-                lancé.
-              </Text>
+            {setup === null ? null : (
+              <GlassPanel accentColor={visual.spaces.transfers.accent} style={styles.setupPanel}>
+                <View style={styles.modePill}>
+                  <MansaIcon name={setup.icon} color={visual.spaces.transfers.accent} size={22} />
+                  <Text accessibilityRole="header" style={styles.sectionTitle}>
+                    {setup.title}
+                  </Text>
+                </View>
+                <Text style={styles.introBody}>
+                  APERÇU · Données fictives, service non raccordé
+                </Text>
+                {setup.fields.map(([label, value]) => (
+                  <View key={label} style={styles.destinationCard}>
+                    <Text style={styles.destinationTitle}>{label}</Text>
+                    <Text style={styles.destinationText}>{value}</Text>
+                  </View>
+                ))}
+                {review ? (
+                  <Text accessibilityLiveRegion="polite" style={styles.introBody}>
+                    Vérification terminée. Aucun envoi ni frais réel.
+                  </Text>
+                ) : null}
+                <MotionPressable
+                  accessibilityRole="button"
+                  onPress={() => setReview((current) => !current)}
+                  style={styles.modePill}
+                >
+                  <Text style={styles.modeText}>
+                    {review ? "Masquer le récapitulatif" : "Voir le récapitulatif fictif"}
+                  </Text>
+                </MotionPressable>
+              </GlassPanel>
             )}
             <MotionPressable
               accessibilityRole="button"
@@ -445,6 +516,7 @@ export function TransferQuickSheet({
 
 const f = visual.foundations;
 const styles = StyleSheet.create({
+  setupPanel: { gap: spacing.sm },
   backdrop: { backgroundColor: colors.scrim, flex: 1, justifyContent: "flex-end" },
   dismiss: { ...StyleSheet.absoluteFill },
   sheet: {

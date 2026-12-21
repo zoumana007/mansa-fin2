@@ -26,11 +26,20 @@ void test("KYC enables manual uploads only on a server-authorized runtime action
   assert.match(source, /GlassPanel accentColor=\{kycTheme\.accent\}/);
 });
 
-void test("profile session overview stays authenticated and server-backed", async () => {
+void test("profile stays server-backed and delegates device sessions to the security subspace", async () => {
   const source = await readScreen("SessionScreen");
   assert.match(source, /getClientProfileOverview/);
-  assert.match(source, /listSecuritySessions/);
-  assert.match(source, /revokeSecuritySession/);
+  assert.match(source, /onPress=\{onOpenSecurityCenter\}/);
+  assert.doesNotMatch(source, /listSecuritySessions|revokeSecuritySession/);
+  const security = await readScreen("SecurityCenterScreen");
+  assert.match(security, /listSecuritySessions\(runtime\.session\)/);
+  assert.match(security, /revokeSecuritySession\(runtime\.session, securitySession\.id\)/);
+  const navigation = await readFile(
+    new URL("../src/navigation/MainNavigation.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(navigation, /onOpenSecurityCenter=\{\(\) =>\s*\{\s*setActive\("SecurityCenter"\)/);
+  assert.match(navigation, /<SecurityCenterScreen/);
   assert.match(source, /GlassPanel/);
   assert.match(source, /onOpenNotificationPreferences/);
   assert.match(source, /name="chevronRight"/);

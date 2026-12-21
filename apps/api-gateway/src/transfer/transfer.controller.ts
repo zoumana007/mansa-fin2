@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Header,
+  Headers,
   Param,
   ParseUUIDPipe,
   Patch,
@@ -126,6 +127,7 @@ export class TransferController {
     return { requestDays, shareDays, reminderLimit, reminderCooldownHours };
   }
   @Post("pricing/internal-transfer/ledger-binding")
+  @RequireMfa()
   @RequirePermissions(TRANSFER_PERMISSIONS.pricingManage)
   bindInternalTransferPricingLedger(
     @Body() input: BindMansaTransferPricingLedgerDto,
@@ -142,8 +144,12 @@ export class TransferController {
   @Post("mansa")
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)
   @ApiCreatedResponse()
-  create(@Body() input: CreateMansaTransferDto, @Req() request: AuthenticatedRequest) {
-    return this.transfers.createMansa(input, request.authentication.userId);
+  create(
+    @Body() input: CreateMansaTransferDto,
+    @Req() request: AuthenticatedRequest,
+    @Headers("idempotency-key") key: string | undefined,
+  ) {
+    return this.transfers.createMansaIdempotent(input, request.authentication.userId, key);
   }
   @Post("mansa/reconcile")
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfRead)
@@ -356,11 +362,15 @@ export class TransferController {
     @Param("publicReference") ref: string,
     @Param("participantId", new ParseUUIDPipe()) participantId: string,
     @Req() request: AuthenticatedRequest,
+    @Headers("idempotency-key") key?: string,
+    @Body() body?: unknown,
   ) {
-    return this.transfers.sendExpenseShareParticipantRequest(
+    return this.transfers.sendExpenseShareParticipantRequestIdempotent(
       ref,
       participantId,
       request.authentication.userId,
+      key,
+      body,
     );
   }
   @Post("expense-shares/:publicReference/remind/:participantId")
@@ -462,11 +472,13 @@ export class TransferController {
     @Param("publicReference") publicReference: string,
     @Body() input: AcceptClientPaymentRequestDto,
     @Req() request: AuthenticatedRequest,
+    @Headers("idempotency-key") key: string | undefined,
   ) {
-    return this.transfers.acceptClientPaymentRequest(
+    return this.transfers.acceptClientPaymentRequestIdempotent(
       publicReference,
       input,
       request.authentication.userId,
+      key,
     );
   }
   @Post("payment-requests/:publicReference/decline")

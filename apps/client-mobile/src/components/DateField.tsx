@@ -2,7 +2,7 @@ import { useState } from "react";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { ClientModal as Modal } from "./ClientModal";
-import { GlassActionButton, MotionPressable } from "@mansa/mobile-ui";
+import { GlassActionButton, GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 import { MansaIcon } from "./MansaIcon";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 
@@ -21,7 +21,10 @@ export function DateField({
   value: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<Date | null>(null);
   const selectedDate = parseDate(value) ?? new Date();
+  const pickerDate = draft ?? selectedDate;
+  const formattedDraft = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long" }).format(pickerDate);
   const minimumDateProps = minimumDate === undefined ? {} : { minimumDate };
   const displayValue =
     value.trim() === ""
@@ -38,8 +41,10 @@ export function DateField({
       <MotionPressable
         disabled={disabled}
         accessibilityHint="Ouvre le calendrier"
-        accessibilityLabel={accessibilityLabel}
+        accessibilityLabel={`${accessibilityLabel}, ${displayValue}`}
+        accessibilityState={{ expanded: open, disabled }}
         onPress={() => {
+          setDraft(minimumDate && selectedDate < minimumDate ? minimumDate : selectedDate);
           setOpen(true);
         }}
         style={styles.field}
@@ -58,8 +63,9 @@ export function DateField({
           }}
           onValueChange={(_event, date) => {
             update(date);
+            setOpen(false);
           }}
-          value={selectedDate}
+          value={pickerDate}
         />
       ) : null}
       {open && Platform.OS === "ios" ? (
@@ -83,8 +89,13 @@ export function DateField({
               }}
               style={styles.sheet}
             >
-              <View style={styles.sheetHeader}>
-                <Text style={styles.sheetTitle}>{accessibilityLabel}</Text>
+              <GlassPanel accentColor={colors.primary} style={styles.sheetHeader}>
+                <View style={styles.sheetCopy}>
+                  <Text accessibilityRole="header" style={styles.sheetTitle}>
+                    {accessibilityLabel}
+                  </Text>
+                  <Text style={styles.preview}>{formattedDraft}</Text>
+                </View>
                 <GlassActionButton
                   accessibilityLabel="Fermer le calendrier"
                   onPress={() => {
@@ -93,23 +104,26 @@ export function DateField({
                 >
                   <MansaIcon color={colors.text} name="close" size={18} />
                 </GlassActionButton>
-              </View>
+              </GlassPanel>
               <DateTimePicker
                 display="inline"
+                themeVariant="dark"
+                accentColor={colors.primary}
                 {...minimumDateProps}
                 mode="date"
                 onValueChange={(_event, date) => {
-                  update(date);
+                  if (date) setDraft(date);
                 }}
-                value={selectedDate}
+                value={pickerDate}
               />
               <MotionPressable
                 onPress={() => {
+                  update(pickerDate);
                   setOpen(false);
                 }}
                 style={styles.doneButton}
               >
-                <Text style={styles.doneText}>Terminé</Text>
+                <Text style={styles.doneText}>Confirmer la date</Text>
               </MotionPressable>
             </Pressable>
           </Pressable>
@@ -153,8 +167,17 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     borderWidth: 1,
     padding: spacing.md,
+    gap: spacing.sm,
   },
-  sheetHeader: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
+  sheetHeader: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+    padding: spacing.sm,
+  },
+  sheetCopy: { flex: 1, gap: spacing.xs },
+  preview: { color: colors.textMuted, fontSize: typography.caption },
   sheetTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
   doneButton: {
     alignItems: "center",

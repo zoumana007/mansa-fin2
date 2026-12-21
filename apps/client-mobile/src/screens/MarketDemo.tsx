@@ -53,10 +53,12 @@ function DemoCurve({
   asset,
   period,
   miniature = false,
+  cursor,
 }: {
   asset: Asset;
   period: number;
   miniature?: boolean;
+  cursor?: number | null;
 }) {
   const series = demoSeries(asset, period);
   const max = Math.max(...series);
@@ -70,6 +72,8 @@ function DemoCurve({
     .join(" ");
   const tint = asset[3] >= (series[0] ?? 100) ? accent : "#F2A083";
   const end = points.at(-1);
+  const selected = cursor == null ? undefined : points[cursor];
+  const marker = selected ?? end;
   return (
     <Svg
       width="100%"
@@ -98,7 +102,16 @@ function DemoCurve({
             />
           ))}
           <Path d={`${path} L316,86 L4,86 Z`} fill="url(#demoMarketFill)" />
-          {end ? <Circle cx={end.x} cy={end.y} r={3.5} fill={tint} /> : null}
+          {selected ? (
+            <Line
+              x1={selected.x}
+              x2={selected.x}
+              y1={4}
+              y2={83}
+              stroke={tint}
+              strokeDasharray="3 4"
+            />
+          ) : null}
         </>
       )}
       <Path
@@ -108,7 +121,58 @@ function DemoCurve({
         strokeWidth={miniature ? 4 : 2.5}
         strokeLinejoin="round"
       />
+      {!miniature && marker ? (
+        <Circle
+          cx={marker.x}
+          cy={marker.y}
+          r={selected ? 4.5 : 3.5}
+          fill={tint}
+          stroke={selected ? colors.surfaceRaised : "none"}
+          strokeWidth={2}
+        />
+      ) : null}
     </Svg>
+  );
+}
+
+function InteractiveCurve({ asset, period }: { asset: Asset; period: number }) {
+  const [cursor, setCursor] = useState<number | null>(null);
+  const [width, setWidth] = useState(0);
+  const series = demoSeries(asset, period);
+  const last = series.length - 1;
+  const current = cursor ?? last;
+  const selectAt = (x: number) => {
+    if (width > 0)
+      setCursor(Math.max(0, Math.min(last, Math.round((((x / width) * 320 - 4) * last) / 312))));
+  };
+  const value = series[current] ?? asset[3];
+  const display = value.toFixed(2).replace(".", ",");
+  return (
+    <View>
+      <Text style={styles.label}>
+        {cursor === null ? "Dernier point" : "Point sélectionné"} · {display} pts
+      </Text>
+      <View
+        accessible
+        accessibilityRole="adjustable"
+        accessibilityLabel={`Courbe fictive : ${asset[1]}, période ${periods[period]}`}
+        accessibilityValue={{ min: 1, max: last + 1, now: current + 1, text: `${display} points` }}
+        accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+        onAccessibilityAction={({ nativeEvent }) => {
+          if (nativeEvent.actionName === "increment") setCursor(Math.min(last, current + 1));
+          if (nativeEvent.actionName === "decrement") setCursor(Math.max(0, current - 1));
+        }}
+        onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+        onResponderGrant={({ nativeEvent }) => selectAt(nativeEvent.locationX)}
+        onResponderMove={({ nativeEvent }) => selectAt(nativeEvent.locationX)}
+        onStartShouldSetResponder={() => true}
+      >
+        <View pointerEvents="none">
+          <DemoCurve asset={asset} period={period} cursor={cursor} />
+        </View>
+      </View>
+      <Text style={styles.muted}>Touchez ou faites glisser pour lire un point.</Text>
+    </View>
   );
 }
 
@@ -134,13 +198,19 @@ export function MarketDemo() {
   return (
     <View style={styles.section}>
       <GlassPanel accentColor={accent}>
-      <View style={styles.group} accessibilityRole="tablist">
-        {["Marchés", "Portefeuille", "Alertes", "Projets citoyens"].map((item) => (
-          <MotionPressable key={item} accessibilityRole="tab" accessibilityState={{ selected: tab === item }} style={[styles.chip, tab === item && styles.active]} onPress={() => setTab(item)}>
-            <Text style={styles.chipText}>{item}</Text>
-          </MotionPressable>
-        ))}
-      </View>
+        <View style={styles.group} accessibilityRole="tablist">
+          {["Marchés", "Portefeuille", "Alertes", "Projets citoyens"].map((item) => (
+            <MotionPressable
+              key={item}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: tab === item }}
+              style={[styles.chip, tab === item && styles.active]}
+              onPress={() => setTab(item)}
+            >
+              <Text style={styles.chipText}>{item}</Text>
+            </MotionPressable>
+          ))}
+        </View>
       </GlassPanel>
       {tab === "Portefeuille" ? (
         <View style={styles.card}>
@@ -149,7 +219,16 @@ export function MarketDemo() {
           <Text style={styles.muted}>+222 pts depuis l’ouverture · aucune position réelle</Text>
           <Text style={styles.heading}>Positions</Text>
           {[catalog[2], catalog[4], catalog[8]].map((item, index) => (
-            <MotionPressable key={item[1]} style={styles.assetRow} onPress={() => { setAsset(item); setGroup(item[0]); setWatchlist(false); setTab("Marchés"); }}>
+            <MotionPressable
+              key={item[1]}
+              style={styles.assetRow}
+              onPress={() => {
+                setAsset(item);
+                setGroup(item[0]);
+                setWatchlist(false);
+                setTab("Marchés");
+              }}
+            >
               <Text style={[styles.label, styles.copy]}>{item[1]}</Text>
               <Text style={styles.label}>{item[3] * [10, 7, 3][index]!} pts</Text>
             </MotionPressable>
@@ -163,162 +242,253 @@ export function MarketDemo() {
         <View style={styles.card}>
           <Text style={styles.eyebrow}>ALERTES SIMULÉES</Text>
           <Text style={styles.heading}>{asset[1]}</Text>
-          <Text style={styles.muted}>Cours fictif : {asset[3]} pts. Changez d’actif dans Marchés.</Text>
-          <TextInput value={target} onChangeText={setTarget} keyboardType="decimal-pad" placeholder="Seuil en points" placeholderTextColor={colors.textMuted} accessibilityLabel="Seuil en points" style={[styles.assetRow, styles.label]} />
-          <MotionPressable disabled={!validTarget} accessibilityState={{ disabled: !validTarget }} style={[styles.chip, validTarget && styles.active]} onPress={() => {
-            if (!validTarget) return;
-            setAlerts((items) => [...items.filter((item) => item.asset !== asset), { asset, target: threshold }]);
-            setTarget("");
-          }}>
+          <Text style={styles.muted}>
+            Cours fictif : {asset[3]} pts. Changez d’actif dans Marchés.
+          </Text>
+          <TextInput
+            value={target}
+            onChangeText={setTarget}
+            keyboardType="decimal-pad"
+            placeholder="Seuil en points"
+            placeholderTextColor={colors.textMuted}
+            accessibilityLabel="Seuil en points"
+            style={[styles.assetRow, styles.label]}
+          />
+          <MotionPressable
+            disabled={!validTarget}
+            accessibilityState={{ disabled: !validTarget }}
+            style={[styles.chip, validTarget && styles.active]}
+            onPress={() => {
+              if (!validTarget) return;
+              setAlerts((items) => [
+                ...items.filter((item) => item.asset !== asset),
+                { asset, target: threshold },
+              ]);
+              setTarget("");
+            }}
+          >
             <Text style={styles.chipText}>Enregistrer le seuil</Text>
           </MotionPressable>
           {alerts.map((item) => (
             <View key={item.asset[1]} style={styles.assetRow}>
-              <Text style={[styles.label, styles.copy]}>{item.asset[1]} · {item.target} pts</Text>
-              <MotionPressable style={styles.chip} accessibilityLabel={`Supprimer l’alerte pour ${item.asset[1]}`} onPress={() => setAlerts((items) => items.filter((entry) => entry !== item))}><Text style={styles.chipText}>Supprimer</Text></MotionPressable>
+              <Text style={[styles.label, styles.copy]}>
+                {item.asset[1]} · {item.target} pts
+              </Text>
+              <MotionPressable
+                style={styles.chip}
+                accessibilityLabel={`Supprimer l’alerte pour ${item.asset[1]}`}
+                onPress={() => setAlerts((items) => items.filter((entry) => entry !== item))}
+              >
+                <Text style={styles.chipText}>Supprimer</Text>
+              </MotionPressable>
             </View>
           ))}
-          <Text style={styles.muted}>Seuils conservés pendant la démo ; aucune notification réelle.</Text>
+          <Text style={styles.muted}>
+            Seuils conservés pendant la démo ; aucune notification réelle.
+          </Text>
         </View>
       ) : tab === "Projets citoyens" ? (
         <View style={styles.card}>
           <Text style={styles.eyebrow}>IMPACT LOCAL · CAS FICTIF</Text>
-          <Text accessibilityRole="header" style={styles.heading}>Une route pour relier Kounda</Text>
-          <Text style={styles.muted}>Réhabilitation de 4 km pour faciliter l’accès au marché, à l’école et au centre de santé.</Text>
-          {([["Financement confirmé", "18 600 000 / 30 000 000 FCFA", "62%"], ["Avancement des travaux", "Terrassement en cours", "35%"]] as const).map(([label, detail, progress]) => (
+          <Text accessibilityRole="header" style={styles.heading}>
+            Une route pour relier Kounda
+          </Text>
+          <Text style={styles.muted}>
+            Réhabilitation de 4 km pour faciliter l’accès au marché, à l’école et au centre de
+            santé.
+          </Text>
+          {(
+            [
+              ["Financement confirmé", "18 600 000 / 30 000 000 FCFA", "62%"],
+              ["Avancement des travaux", "Terrassement en cours", "35%"],
+            ] as const
+          ).map(([label, detail, progress]) => (
             <View key={label} style={styles.copy}>
-              <Text style={styles.label}>{label} · {progress}</Text>
+              <Text style={styles.label}>
+                {label} · {progress}
+              </Text>
               <Text style={styles.muted}>{detail}</Text>
-              <View style={styles.track}><View style={[styles.progress, { width: progress }]} /></View>
+              <View style={styles.track}>
+                <View style={[styles.progress, { width: progress }]} />
+              </View>
             </View>
           ))}
-          <MotionPressable style={styles.chip} accessibilityState={{ expanded: showProject }} onPress={() => setShowProject((value) => !value)}><Text style={styles.chipText}>{showProject ? "Replier le dossier" : "Voir le dossier et les étapes"}</Text></MotionPressable>
-          {showProject ? <>
-            <Text style={styles.label}>Dossier fictif · Commune de Kounda</Text>
-            <Text style={styles.muted}>Budget total : 42 000 000 FCFA, dont 12 000 000 FCFA de cofinancement communal. Fonds versés : 6 000 000 FCFA.</Text>
-            <Text style={styles.label}>Étapes</Text>
-            <Text style={styles.muted}>✓ Étude et tracé · En cours : terrassement · À venir : revêtement et réception</Text>
-            <Text style={styles.muted}>Scénario : si le projet est annulé avant versement, les contributions non libérées sont restituées selon les conditions de la collecte.</Text>
-            <View style={styles.group}>
-              {[1000, 5000, 10000].map((amount) => <MotionPressable key={amount} style={[styles.chip, sample === amount && styles.active]} accessibilityState={{ selected: sample === amount }} onPress={() => { setSample(amount); setConfirmed(false); }}><Text style={styles.chipText}>{amount} FCFA</Text></MotionPressable>)}
-            </View>
-            {sample !== null && !confirmed ? <MotionPressable style={[styles.chip, styles.active]} onPress={() => setConfirmed(true)}><Text style={styles.chipText}>Simuler une contribution</Text></MotionPressable> : null}
-            {confirmed ? <Text accessibilityLiveRegion="polite" style={styles.label}>Simulation de {sample} FCFA terminée. Aucun débit.</Text> : null}
-          </> : null}
-          <Text style={styles.muted}>Contribution volontaire, sans rendement. Aucun encaissement dans la démo.</Text>
-        </View>
-      ) : <>
-      <View style={styles.card}>
-        <Text style={styles.eyebrow}>MODE DÉMONSTRATION</Text>
-        <View style={styles.row}>
-          <View style={styles.copy}>
-            <Text accessibilityRole="header" style={styles.heading}>
-              {asset[1]}
+          <MotionPressable
+            style={styles.chip}
+            accessibilityState={{ expanded: showProject }}
+            onPress={() => setShowProject((value) => !value)}
+          >
+            <Text style={styles.chipText}>
+              {showProject ? "Replier le dossier" : "Voir le dossier et les étapes"}
             </Text>
-            <Text style={styles.muted}>{asset[2]}</Text>
-          </View>
-          <MotionPressable
-            accessibilityLabel={
-              isSaved ? "Retirer de la liste de suivi" : "Ajouter à la liste de suivi"
-            }
-            accessibilityState={{ selected: isSaved }}
-            onPress={() => {
-              setSaved((items) =>
-                items.includes(asset[1])
-                  ? items.filter((item) => item !== asset[1])
-                  : [...items, asset[1]],
-              );
-            }}
-            style={styles.icon}
-          >
-            <MansaIcon name="heart" color={isSaved ? accent : colors.textMuted} />
           </MotionPressable>
+          {showProject ? (
+            <>
+              <Text style={styles.label}>Dossier fictif · Commune de Kounda</Text>
+              <Text style={styles.muted}>
+                Budget total : 42 000 000 FCFA, dont 12 000 000 FCFA de cofinancement communal.
+                Fonds versés : 6 000 000 FCFA.
+              </Text>
+              <Text style={styles.label}>Étapes</Text>
+              <Text style={styles.muted}>
+                ✓ Étude et tracé · En cours : terrassement · À venir : revêtement et réception
+              </Text>
+              <Text style={styles.muted}>
+                Scénario : si le projet est annulé avant versement, les contributions non libérées
+                sont restituées selon les conditions de la collecte.
+              </Text>
+              <View style={styles.group}>
+                {[1000, 5000, 10000].map((amount) => (
+                  <MotionPressable
+                    key={amount}
+                    style={[styles.chip, sample === amount && styles.active]}
+                    accessibilityState={{ selected: sample === amount }}
+                    onPress={() => {
+                      setSample(amount);
+                      setConfirmed(false);
+                    }}
+                  >
+                    <Text style={styles.chipText}>{amount} FCFA</Text>
+                  </MotionPressable>
+                ))}
+              </View>
+              {sample !== null && !confirmed ? (
+                <MotionPressable
+                  style={[styles.chip, styles.active]}
+                  onPress={() => setConfirmed(true)}
+                >
+                  <Text style={styles.chipText}>Simuler une contribution</Text>
+                </MotionPressable>
+              ) : null}
+              {confirmed ? (
+                <Text accessibilityLiveRegion="polite" style={styles.label}>
+                  Simulation de {sample} FCFA terminée. Aucun débit.
+                </Text>
+              ) : null}
+            </>
+          ) : null}
+          <Text style={styles.muted}>
+            Contribution volontaire, sans rendement. Aucun encaissement dans la démo.
+          </Text>
         </View>
-        <View style={styles.row}>
-          <Text style={styles.value}>{asset[3]} pts</Text>
-          <Text style={styles.muted}>Base fictive : 100</Text>
-        </View>
-        <DemoCurve asset={asset} period={period} />
-        <View style={styles.periods}>
-          {periods.map((label, index) => (
-            <MotionPressable
-              key={label}
-              accessibilityLabel={`Période ${label}`}
-              accessibilityState={{ selected: index === period }}
-              onPress={() => {
-                setPeriod(index);
-              }}
-              containerStyle={styles.periodCell}
-              style={[styles.chip, period === index && styles.active]}
-            >
-              <Text style={styles.chipText}>{label}</Text>
-            </MotionPressable>
-          ))}
-        </View>
-        <Text style={styles.muted}>
-          Courbe synthétique · ni cotation réelle, ni conseil, ni ordre.
-        </Text>
-        <Text style={styles.label}>Sur la période : {Math.min(...series).toFixed(1)}–{Math.max(...series).toFixed(1)} pts</Text>
-        <MotionPressable style={styles.chip} onPress={() => setTab("Alertes")}><Text style={styles.chipText}>Créer une alerte sur cet actif</Text></MotionPressable>
-      </View>
-      <View style={styles.row}>
-        <Text accessibilityRole="header" style={[styles.heading, styles.copy]}>
-          {watchlist ? "Ma liste de suivi" : "Explorer les actifs"}
-        </Text>
-        <MotionPressable
-          accessibilityState={{ selected: watchlist }}
-          onPress={() => {
-            setWatchlist((value) => !value);
-          }}
-          style={[styles.chip, watchlist && styles.active]}
-        >
-          <Text style={styles.chipText}>Liste de suivi</Text>
-        </MotionPressable>
-      </View>
-      {watchlist ? null : (
-        <View style={styles.group}>
-          {groups.map((label) => (
-            <MotionPressable
-              key={label}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: label === group }}
-              onPress={() => {
-                setGroup(label);
-                const first = catalog.find((item) => item[0] === label);
-                if (first) setAsset(first);
-              }}
-              style={[styles.chip, label === group && styles.active]}
-            >
-              <Text style={styles.chipText}>{label}</Text>
-            </MotionPressable>
-          ))}
-        </View>
-      )}
-      {visible.length ? (
-        visible.map((item) => (
-          <MotionPressable
-            key={item[1]}
-            accessibilityLabel={item[1]}
-            accessibilityState={{ selected: asset === item }}
-            onPress={() => {
-              setAsset(item);
-            }}
-            style={styles.assetRow}
-          >
-            <View style={styles.copy}>
-              <Text style={styles.label}>{item[1]}</Text>
-              <Text style={styles.muted}>{item[2]}</Text>
-            </View>
-            <View style={styles.spark}>
-              <DemoCurve asset={item} period={period} miniature />
-            </View>
-            <MansaIcon name="chevronRight" color={accent} size={16} />
-          </MotionPressable>
-        ))
       ) : (
-        <Text style={styles.muted}>Ajoute un exemple avec le cœur pour le retrouver ici.</Text>
+        <>
+          <View style={styles.card}>
+            <Text style={styles.eyebrow}>MODE DÉMONSTRATION</Text>
+            <View style={styles.row}>
+              <View style={styles.copy}>
+                <Text accessibilityRole="header" style={styles.heading}>
+                  {asset[1]}
+                </Text>
+                <Text style={styles.muted}>{asset[2]}</Text>
+              </View>
+              <MotionPressable
+                accessibilityLabel={
+                  isSaved ? "Retirer de la liste de suivi" : "Ajouter à la liste de suivi"
+                }
+                accessibilityState={{ selected: isSaved }}
+                onPress={() => {
+                  setSaved((items) =>
+                    items.includes(asset[1])
+                      ? items.filter((item) => item !== asset[1])
+                      : [...items, asset[1]],
+                  );
+                }}
+                style={styles.icon}
+              >
+                <MansaIcon name="heart" color={isSaved ? accent : colors.textMuted} />
+              </MotionPressable>
+            </View>
+            <View style={styles.row}>
+              <Text style={styles.value}>{asset[3]} pts</Text>
+              <Text style={styles.muted}>Base fictive : 100</Text>
+            </View>
+            <InteractiveCurve key={`${asset[1]}-${period}`} asset={asset} period={period} />
+            <View style={styles.periods}>
+              {periods.map((label, index) => (
+                <MotionPressable
+                  key={label}
+                  accessibilityLabel={`Période ${label}`}
+                  accessibilityState={{ selected: index === period }}
+                  onPress={() => {
+                    setPeriod(index);
+                  }}
+                  containerStyle={styles.periodCell}
+                  style={[styles.chip, period === index && styles.active]}
+                >
+                  <Text style={styles.chipText}>{label}</Text>
+                </MotionPressable>
+              ))}
+            </View>
+            <Text style={styles.muted}>
+              Courbe synthétique · ni cotation réelle, ni conseil, ni ordre.
+            </Text>
+            <Text style={styles.label}>
+              Sur la période : {Math.min(...series).toFixed(1)}–{Math.max(...series).toFixed(1)} pts
+            </Text>
+            <MotionPressable style={styles.chip} onPress={() => setTab("Alertes")}>
+              <Text style={styles.chipText}>Créer une alerte sur cet actif</Text>
+            </MotionPressable>
+          </View>
+          <View style={styles.row}>
+            <Text accessibilityRole="header" style={[styles.heading, styles.copy]}>
+              {watchlist ? "Ma liste de suivi" : "Explorer les actifs"}
+            </Text>
+            <MotionPressable
+              accessibilityState={{ selected: watchlist }}
+              onPress={() => {
+                setWatchlist((value) => !value);
+              }}
+              style={[styles.chip, watchlist && styles.active]}
+            >
+              <Text style={styles.chipText}>Liste de suivi</Text>
+            </MotionPressable>
+          </View>
+          {watchlist ? null : (
+            <View style={styles.group}>
+              {groups.map((label) => (
+                <MotionPressable
+                  key={label}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: label === group }}
+                  onPress={() => {
+                    setGroup(label);
+                    const first = catalog.find((item) => item[0] === label);
+                    if (first) setAsset(first);
+                  }}
+                  style={[styles.chip, label === group && styles.active]}
+                >
+                  <Text style={styles.chipText}>{label}</Text>
+                </MotionPressable>
+              ))}
+            </View>
+          )}
+          {visible.length ? (
+            visible.map((item) => (
+              <MotionPressable
+                key={item[1]}
+                accessibilityLabel={item[1]}
+                accessibilityState={{ selected: asset === item }}
+                onPress={() => {
+                  setAsset(item);
+                }}
+                style={styles.assetRow}
+              >
+                <View style={styles.copy}>
+                  <Text style={styles.label}>{item[1]}</Text>
+                  <Text style={styles.muted}>{item[2]}</Text>
+                </View>
+                <View style={styles.spark}>
+                  <DemoCurve asset={item} period={period} miniature />
+                </View>
+                <MansaIcon name="chevronRight" color={accent} size={16} />
+              </MotionPressable>
+            ))
+          ) : (
+            <Text style={styles.muted}>Ajoute un exemple avec le cœur pour le retrouver ici.</Text>
+          )}
+        </>
       )}
-      </>}
     </View>
   );
 }

@@ -1,12 +1,12 @@
 import { Body, Controller, Get, Headers, Param, ParseUUIDPipe, Post, Req } from "@nestjs/common";
 import { RequireSelfPermissions } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
+import { ExpireOrderStockReservationsDto } from "./dto/order.dto.js";
 import type {
   ConsumeOrderStockReservationDto,
   CreateOrderFulfillmentProofDto,
   CreateMerchantOrderDto,
   CreateOrderStockReservationDto,
-  ExpireOrderStockReservationsDto,
   ReleaseOrderStockReservationDto,
   TransitionMerchantOrderLineDto,
   TransitionMerchantOrderDto,

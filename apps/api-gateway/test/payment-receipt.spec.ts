@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-floating-promises -- node:test registers tests synchronously. */
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import {
   isPaymentReceiptVerificationCode,
@@ -35,4 +36,17 @@ test("payment receipt verification requires the complete random token", () => {
   assert.equal(isPaymentReceiptVerificationCode("a".repeat(43)), true);
   assert.equal(isPaymentReceiptVerificationCode("a".repeat(42)), false);
   assert.equal(isPaymentReceiptVerificationCode("../receipt-token"), false);
+});
+
+test("public receipt verification responses prohibit caching in both controllers", async () => {
+  for (const [file, route] of [
+    ["../src/payment/payment.controller.ts", "qr-receipts/verify/:verificationCode"],
+    ["../src/agent/agent.controller.ts", "cash-receipts/verify/:verificationCode"],
+  ] as const) {
+    const source = await readFile(new URL(file, import.meta.url), "utf8");
+    const start = source.indexOf(`@Get("${route}")`);
+    const handler = source.indexOf("verifyReceipt(@Param", start);
+    assert.ok(start >= 0 && handler > start, route);
+    assert.match(source.slice(start, handler), /@Header\("Cache-Control", "private, no-store"\)/);
+  }
 });

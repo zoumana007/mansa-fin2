@@ -9,6 +9,14 @@ import {
 } from "@nestjs/common";
 import { RequestExpiryPolicyService } from "./request-expiry-policy.service.js";
 import { PrismaService } from "../database/prisma.service.js";
+import {
+  executeFinancialIdempotency,
+  requireIdempotencyKey,
+} from "../database/financial-idempotency.js";
+import {
+  isSerializationConflict,
+  withSerializationRetry,
+} from "../database/serialization-retry.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { NotificationService } from "../notification/notification.service.js";
 import { notificationChannels } from "../notification/dto/notification.dto.js";
@@ -638,6 +646,40 @@ export class TransferService {
     };
   }
 
+  async createMansaIdempotent(input: CreateMansaTransferDto, userId: string, headerKey: unknown) {
+    const key = requireIdempotencyKey(headerKey);
+    if (key !== input.idempotencyKey)
+      throw new ConflictException("Header and body idempotency keys must match");
+    try {
+      const response = await withSerializationRetry(() =>
+        executeFinancialIdempotency(
+          this.prisma,
+          {
+            userId,
+            route: "POST /v1/transfers/mansa",
+            key,
+            // Nest instantiates absent optional DTO fields as undefined.
+            request: Object.fromEntries(
+              Object.entries(input).filter(([, value]) => value !== undefined),
+            ),
+          },
+          async (database) => {
+            const transfer = await this.createMansaWithClient(database, input, userId);
+            const body = JSON.parse(
+              JSON.stringify(this.serializeTransferResult(transfer)),
+            ) as Prisma.JsonValue;
+            return { status: 201, body };
+          },
+          "Serializable",
+        ),
+      );
+      return response.body;
+    } catch (error) {
+      if (isSerializationConflict(error))
+        throw new ConflictException("Transfer was modified concurrently; retry safely");
+      throw error;
+    }
+  }
   async createMansa(input: CreateMansaTransferDto, userId: string) {
     return this.createMansaWithReview(input, userId);
   }
@@ -678,288 +720,13 @@ export class TransferService {
     userId: string,
     reviewedTransferId?: string,
   ) {
-    const normalizedHandle = input.recipientHandle.toLowerCase();
     const hash = requestHash(input, reviewedTransferId);
     const existing = await this.findIdempotent(input.environment, userId, input.idempotencyKey);
     if (existing !== null) return this.resolveIdempotent(existing, hash, userId);
 
     try {
       const transfer = await this.prisma.$transaction(
-        async (database) => {
-          const [senderKyc, senderWallet, recipient] = await Promise.all([
-            database.kycProfile.findUnique({ where: { userId } }),
-            database.wallet.findFirst({
-              where: { id: input.senderWalletId, ownerUserId: userId },
-              select: { countryCode: true, currencyCode: true, environment: true, status: true },
-            }),
-            database.userProfile.findFirst({
-              where: {
-                OR: [{ username: normalizedHandle }, { mansaIdentifier: normalizedHandle }],
-              },
-              include: {
-                user: {
-                  select: {
-                    kycProfile: { select: { status: true, expiresAt: true } },
-                    wallets: {
-                      where: {
-                        currencyCode: input.currencyCode,
-                        countryCode: input.countryCode,
-                        environment: input.environment,
-                        status: { in: ["ACTIVE", "LIMITED"] },
-                      },
-                      select: { id: true },
-                      take: 2,
-                    },
-                  },
-                },
-              },
-            }),
-          ]);
-          if (!isKycEligible(senderKyc?.status, senderKyc?.expiresAt))
-            throw new ForbiddenException("Sender KYC approval is required");
-          const reviewedTransfer =
-            reviewedTransferId === undefined
-              ? null
-              : await database.transfer.findFirst({
-                  where: {
-                    id: reviewedTransferId,
-                    initiatedByUserId: userId,
-                    status: "PENDING_CONFIRMATION",
-                  },
-                });
-          if (
-            reviewedTransfer !== null &&
-            (reviewedTransfer.senderWalletId !== input.senderWalletId ||
-              reviewedTransfer.recipientHandle !== normalizedHandle ||
-              reviewedTransfer.amount !== BigInt(input.amount) ||
-              reviewedTransfer.currencyCode !== input.currencyCode ||
-              reviewedTransfer.countryCode !== input.countryCode ||
-              reviewedTransfer.environment !== input.environment ||
-              reviewedTransfer.message !== (input.message ?? null))
-          )
-            throw new ConflictException(
-              "Reviewed transfer context no longer matches the confirmation",
-            );
-          if (reviewedTransferId !== undefined && reviewedTransfer === null)
-            throw new ConflictException("Reviewed transfer is not awaiting confirmation");
-          if (senderWallet === null) throw new NotFoundException("Sender wallet not found");
-          if (senderWallet.status !== "ACTIVE")
-            throw new BadRequestException("Sender wallet is not active");
-          if (
-            senderWallet.countryCode !== input.countryCode ||
-            senderWallet.currencyCode !== input.currencyCode ||
-            senderWallet.environment !== input.environment
-          )
-            throw new BadRequestException("Sender wallet context does not match the transfer");
-          if (recipient === null || recipient.userId === userId)
-            throw new NotFoundException("Recipient not found");
-          if (
-            !isKycEligible(recipient.user.kycProfile?.status, recipient.user.kycProfile?.expiresAt)
-          )
-            throw new BadRequestException("Recipient KYC approval is required");
-          const [recipientWallet] = recipient.user.wallets;
-          if (recipient.user.wallets.length !== 1 || recipientWallet === undefined)
-            throw new BadRequestException("A unique compatible recipient wallet is required");
-          const p2pLimit = await this.resolveP2pLimitDecision(database, {
-            amount: BigInt(input.amount),
-            countryCode: input.countryCode,
-            currencyCode: input.currencyCode,
-            environment: input.environment,
-            kycLevel: senderKyc?.level ?? "LEVEL_0",
-            walletId: input.senderWalletId,
-          });
-          if (p2pLimit.decision === "REJECT")
-            throw new BadRequestException("Transfer exceeds the applicable P2P limits");
-          if (p2pLimit.decision === "UNDER_REVIEW") {
-            if (reviewedTransfer !== null)
-              throw new ConflictException("Transfer requires a new compliance review");
-            const created = await database.transfer.create({
-              data: {
-                publicReference: `trf_${randomUUID().replaceAll("-", "")}`,
-                status: "UNDER_REVIEW",
-                senderWalletId: input.senderWalletId,
-                recipientUserId: recipient.userId,
-                recipientHandle: normalizedHandle,
-                amount: BigInt(input.amount),
-                currencyCode: input.currencyCode,
-                countryCode: input.countryCode,
-                environment: input.environment,
-                idempotencyKey: input.idempotencyKey,
-                requestHash: hash,
-                message: input.message ?? null,
-                initiatedByUserId: userId,
-                failureCode: "P2P_LIMIT_REVIEW",
-              },
-            });
-            await database.transferAudit.create({
-              data: {
-                transferId: created.id,
-                actorUserId: userId,
-                action: "transfer.mansa.under_review",
-                details: {
-                  p2pLimitRuleId: p2pLimit.ruleId,
-                  p2pLimitRuleVersion: p2pLimit.ruleVersion,
-                },
-              },
-            });
-            return { ...created, receipt: null };
-          }
-          if (p2pLimit.ruleId === null)
-            throw new ConflictException("Applicable P2P limit rule is unavailable");
-          const pricing = await this.resolveInternalTransferPricing(database, input);
-          assertConfirmedTransferTotal(
-            input.expectedTotalDebit,
-            BigInt(input.amount),
-            pricing.totalFeeAmount,
-          );
-          await this.consumeP2pLimits(database, {
-            amount: BigInt(input.amount),
-            walletId: input.senderWalletId,
-            countryCode: input.countryCode,
-            currencyCode: input.currencyCode,
-            environment: input.environment,
-            ruleId: p2pLimit.ruleId,
-          });
-          const payment = await this.payments.createInternalWithClient(
-            database,
-            {
-              payerWalletId: input.senderWalletId,
-              payeeWalletId: recipientWallet.id,
-              amount: input.amount,
-              currencyCode: input.currencyCode,
-              countryCode: input.countryCode,
-              environment: input.environment,
-              idempotencyKey: `transfer:${input.idempotencyKey}`,
-              description: input.message ?? `Transfert vers ${recipient.mansaIdentifier}`,
-              feeAmount: pricing.feeAmount.toString(),
-              ...(pricing.feeAmount > 0n
-                ? { feeRevenueLedgerAccountId: pricing.feeRevenueLedgerAccountId }
-                : {}),
-              taxAmount: pricing.taxAmount.toString(),
-              ...(pricing.taxAmount === 0n || pricing.taxLedgerAccountId === null
-                ? {}
-                : { taxLedgerAccountId: pricing.taxLedgerAccountId }),
-              commissionAmount: pricing.commissionAmount.toString(),
-              ...(pricing.commissionAmount === 0n || pricing.commissionLedgerAccountId === null
-                ? {}
-                : { commissionLedgerAccountId: pricing.commissionLedgerAccountId }),
-            },
-            userId,
-          );
-          const created = await database.transfer.create({
-            data: {
-              publicReference: `trf_${randomUUID().replaceAll("-", "")}`,
-              status: "COMPLETED",
-              paymentId: payment.id,
-              ...(reviewedTransferId === undefined ? {} : { reviewedTransferId }),
-              senderWalletId: input.senderWalletId,
-              recipientUserId: recipient.userId,
-              recipientHandle: normalizedHandle,
-              amount: BigInt(input.amount),
-              currencyCode: input.currencyCode,
-              countryCode: input.countryCode,
-              environment: input.environment,
-              idempotencyKey: input.idempotencyKey,
-              requestHash: hash,
-              message: input.message ?? null,
-              initiatedByUserId: userId,
-              completedAt: new Date(),
-            },
-          });
-          if (this.conversations !== undefined)
-            await this.conversations.ensureDirectWithClient(database, {
-              firstUserId: userId,
-              secondUserId: recipient.userId,
-              countryCode: input.countryCode,
-              environment: input.environment,
-            });
-          if (reviewedTransfer !== null) {
-            const replaced = await database.transfer.updateMany({
-              where: { id: reviewedTransfer.id, status: "PENDING_CONFIRMATION" },
-              data: { status: "CANCELLED", failureCode: "REPLACED_AFTER_REVIEW" },
-            });
-            if (replaced.count !== 1)
-              throw new ConflictException("Reviewed transfer was modified concurrently");
-            await database.transferAudit.create({
-              data: {
-                transferId: reviewedTransfer.id,
-                actorUserId: userId,
-                action: "transfer.review.reconfirmed",
-                details: { replacementTransferId: created.id },
-              },
-            });
-          }
-          const receipt = await database.transferReceipt.create({
-            data: {
-              publicReference: `trr_${randomUUID().replaceAll("-", "")}`,
-              verificationCode: randomBytes(32).toString("base64url"),
-              transferId: created.id,
-              senderUserId: userId,
-              recipientUserId: recipient.userId,
-              amount: created.amount,
-              feeAmount: pricing.feeAmount,
-              taxAmount: pricing.taxAmount,
-              totalAmount: created.amount + pricing.feeAmount + pricing.taxAmount,
-              currencyCode: created.currencyCode,
-              countryCode: created.countryCode,
-              environment: created.environment,
-            },
-          });
-          if (this.notifications !== undefined) {
-            await this.notifications.createWithClient(
-              database,
-              buildCompletedTransferNotification({
-                audience: "SENDER",
-                recipientUserId: userId,
-                transferId: created.id,
-                transferReference: created.publicReference,
-                receiptReference: receipt.publicReference,
-                amount: created.amount,
-                currencyCode: created.currencyCode,
-                countryCode: created.countryCode,
-                environment: created.environment,
-              }),
-              userId,
-            );
-            await this.notifications.createWithClient(
-              database,
-              buildCompletedTransferNotification({
-                audience: "RECIPIENT",
-                recipientUserId: recipient.userId,
-                transferId: created.id,
-                transferReference: created.publicReference,
-                receiptReference: receipt.publicReference,
-                amount: created.amount,
-                currencyCode: created.currencyCode,
-                countryCode: created.countryCode,
-                environment: created.environment,
-              }),
-              userId,
-            );
-          }
-          await database.transferAudit.create({
-            data: {
-              transferId: created.id,
-              actorUserId: userId,
-              action: "transfer.mansa.complete",
-              details: {
-                paymentId: payment.id,
-                recipientUserId: recipient.userId,
-                pricingRuleId: pricing.ruleId,
-                pricingRuleVersion: pricing.ruleVersion,
-                receiptReference: receipt.publicReference,
-              },
-            },
-          });
-          return {
-            ...created,
-            receipt: {
-              id: receipt.id,
-              publicReference: receipt.publicReference,
-              status: receipt.status,
-            },
-          };
-        },
+        (database) => this.createMansaWithClient(database, input, userId, reviewedTransferId),
         { isolationLevel: "Serializable" },
       );
       return this.serializeTransferResult(transfer);
@@ -971,6 +738,300 @@ export class TransferService {
       if (concurrent === null) throw error;
       return this.resolveIdempotent(concurrent, hash, userId);
     }
+  }
+  private async createMansaWithClient(
+    database: Prisma.TransactionClient,
+    input: CreateMansaTransferDto,
+    userId: string,
+    reviewedTransferId?: string,
+  ) {
+    const normalizedHandle = input.recipientHandle.toLowerCase();
+    const hash = requestHash(input, reviewedTransferId);
+    const existing = await database.transfer.findUnique({
+      where: {
+        environment_initiatedByUserId_idempotencyKey: {
+          environment: input.environment,
+          initiatedByUserId: userId,
+          idempotencyKey: input.idempotencyKey,
+        },
+      },
+      include: { receipt: { select: transferReceiptLinkSelect } },
+    });
+    if (existing !== null) {
+      if (existing.requestHash !== hash)
+        throw new ConflictException("Idempotency key was already used with another request");
+      return existing;
+    }
+
+    const [senderKyc, senderWallet, recipient] = await Promise.all([
+      database.kycProfile.findUnique({ where: { userId } }),
+      database.wallet.findFirst({
+        where: { id: input.senderWalletId, ownerUserId: userId },
+        select: { countryCode: true, currencyCode: true, environment: true, status: true },
+      }),
+      database.userProfile.findFirst({
+        where: {
+          OR: [{ username: normalizedHandle }, { mansaIdentifier: normalizedHandle }],
+        },
+        include: {
+          user: {
+            select: {
+              kycProfile: { select: { status: true, expiresAt: true } },
+              wallets: {
+                where: {
+                  currencyCode: input.currencyCode,
+                  countryCode: input.countryCode,
+                  environment: input.environment,
+                  status: { in: ["ACTIVE", "LIMITED"] },
+                },
+                select: { id: true },
+                take: 2,
+              },
+            },
+          },
+        },
+      }),
+    ]);
+    if (!isKycEligible(senderKyc?.status, senderKyc?.expiresAt))
+      throw new ForbiddenException("Sender KYC approval is required");
+    const reviewedTransfer =
+      reviewedTransferId === undefined
+        ? null
+        : await database.transfer.findFirst({
+            where: {
+              id: reviewedTransferId,
+              initiatedByUserId: userId,
+              status: "PENDING_CONFIRMATION",
+            },
+          });
+    if (
+      reviewedTransfer !== null &&
+      (reviewedTransfer.senderWalletId !== input.senderWalletId ||
+        reviewedTransfer.recipientHandle !== normalizedHandle ||
+        reviewedTransfer.amount !== BigInt(input.amount) ||
+        reviewedTransfer.currencyCode !== input.currencyCode ||
+        reviewedTransfer.countryCode !== input.countryCode ||
+        reviewedTransfer.environment !== input.environment ||
+        reviewedTransfer.message !== (input.message ?? null))
+    )
+      throw new ConflictException("Reviewed transfer context no longer matches the confirmation");
+    if (reviewedTransferId !== undefined && reviewedTransfer === null)
+      throw new ConflictException("Reviewed transfer is not awaiting confirmation");
+    if (senderWallet === null) throw new NotFoundException("Sender wallet not found");
+    if (senderWallet.status !== "ACTIVE")
+      throw new BadRequestException("Sender wallet is not active");
+    if (
+      senderWallet.countryCode !== input.countryCode ||
+      senderWallet.currencyCode !== input.currencyCode ||
+      senderWallet.environment !== input.environment
+    )
+      throw new BadRequestException("Sender wallet context does not match the transfer");
+    if (recipient === null || recipient.userId === userId)
+      throw new NotFoundException("Recipient not found");
+    if (!isKycEligible(recipient.user.kycProfile?.status, recipient.user.kycProfile?.expiresAt))
+      throw new BadRequestException("Recipient KYC approval is required");
+    const [recipientWallet] = recipient.user.wallets;
+    if (recipient.user.wallets.length !== 1 || recipientWallet === undefined)
+      throw new BadRequestException("A unique compatible recipient wallet is required");
+    const p2pLimit = await this.resolveP2pLimitDecision(database, {
+      amount: BigInt(input.amount),
+      countryCode: input.countryCode,
+      currencyCode: input.currencyCode,
+      environment: input.environment,
+      kycLevel: senderKyc?.level ?? "LEVEL_0",
+      walletId: input.senderWalletId,
+    });
+    if (p2pLimit.decision === "REJECT")
+      throw new BadRequestException("Transfer exceeds the applicable P2P limits");
+    if (p2pLimit.decision === "UNDER_REVIEW") {
+      if (reviewedTransfer !== null)
+        throw new ConflictException("Transfer requires a new compliance review");
+      const created = await database.transfer.create({
+        data: {
+          publicReference: `trf_${randomUUID().replaceAll("-", "")}`,
+          status: "UNDER_REVIEW",
+          senderWalletId: input.senderWalletId,
+          recipientUserId: recipient.userId,
+          recipientHandle: normalizedHandle,
+          amount: BigInt(input.amount),
+          currencyCode: input.currencyCode,
+          countryCode: input.countryCode,
+          environment: input.environment,
+          idempotencyKey: input.idempotencyKey,
+          requestHash: hash,
+          message: input.message ?? null,
+          initiatedByUserId: userId,
+          failureCode: "P2P_LIMIT_REVIEW",
+        },
+      });
+      await database.transferAudit.create({
+        data: {
+          transferId: created.id,
+          actorUserId: userId,
+          action: "transfer.mansa.under_review",
+          details: {
+            p2pLimitRuleId: p2pLimit.ruleId,
+            p2pLimitRuleVersion: p2pLimit.ruleVersion,
+          },
+        },
+      });
+      return { ...created, receipt: null };
+    }
+    if (p2pLimit.ruleId === null)
+      throw new ConflictException("Applicable P2P limit rule is unavailable");
+    const pricing = await this.resolveInternalTransferPricing(database, input);
+    assertConfirmedTransferTotal(
+      input.expectedTotalDebit,
+      BigInt(input.amount),
+      pricing.totalFeeAmount,
+    );
+    await this.consumeP2pLimits(database, {
+      amount: BigInt(input.amount),
+      walletId: input.senderWalletId,
+      countryCode: input.countryCode,
+      currencyCode: input.currencyCode,
+      environment: input.environment,
+      ruleId: p2pLimit.ruleId,
+    });
+    const payment = await this.payments.createInternalWithClient(
+      database,
+      {
+        payerWalletId: input.senderWalletId,
+        payeeWalletId: recipientWallet.id,
+        amount: input.amount,
+        currencyCode: input.currencyCode,
+        countryCode: input.countryCode,
+        environment: input.environment,
+        idempotencyKey: `transfer:${input.idempotencyKey}`,
+        description: input.message ?? `Transfert vers ${recipient.mansaIdentifier}`,
+        feeAmount: pricing.feeAmount.toString(),
+        ...(pricing.feeAmount > 0n
+          ? { feeRevenueLedgerAccountId: pricing.feeRevenueLedgerAccountId }
+          : {}),
+        taxAmount: pricing.taxAmount.toString(),
+        ...(pricing.taxAmount === 0n || pricing.taxLedgerAccountId === null
+          ? {}
+          : { taxLedgerAccountId: pricing.taxLedgerAccountId }),
+        commissionAmount: pricing.commissionAmount.toString(),
+        ...(pricing.commissionAmount === 0n || pricing.commissionLedgerAccountId === null
+          ? {}
+          : { commissionLedgerAccountId: pricing.commissionLedgerAccountId }),
+      },
+      userId,
+    );
+    const created = await database.transfer.create({
+      data: {
+        publicReference: `trf_${randomUUID().replaceAll("-", "")}`,
+        status: "COMPLETED",
+        paymentId: payment.id,
+        ...(reviewedTransferId === undefined ? {} : { reviewedTransferId }),
+        senderWalletId: input.senderWalletId,
+        recipientUserId: recipient.userId,
+        recipientHandle: normalizedHandle,
+        amount: BigInt(input.amount),
+        currencyCode: input.currencyCode,
+        countryCode: input.countryCode,
+        environment: input.environment,
+        idempotencyKey: input.idempotencyKey,
+        requestHash: hash,
+        message: input.message ?? null,
+        initiatedByUserId: userId,
+        completedAt: new Date(),
+      },
+    });
+    if (this.conversations !== undefined)
+      await this.conversations.ensureDirectWithClient(database, {
+        firstUserId: userId,
+        secondUserId: recipient.userId,
+        countryCode: input.countryCode,
+        environment: input.environment,
+      });
+    if (reviewedTransfer !== null) {
+      const replaced = await database.transfer.updateMany({
+        where: { id: reviewedTransfer.id, status: "PENDING_CONFIRMATION" },
+        data: { status: "CANCELLED", failureCode: "REPLACED_AFTER_REVIEW" },
+      });
+      if (replaced.count !== 1)
+        throw new ConflictException("Reviewed transfer was modified concurrently");
+      await database.transferAudit.create({
+        data: {
+          transferId: reviewedTransfer.id,
+          actorUserId: userId,
+          action: "transfer.review.reconfirmed",
+          details: { replacementTransferId: created.id },
+        },
+      });
+    }
+    const receipt = await database.transferReceipt.create({
+      data: {
+        publicReference: `trr_${randomUUID().replaceAll("-", "")}`,
+        verificationCode: randomBytes(32).toString("base64url"),
+        transferId: created.id,
+        senderUserId: userId,
+        recipientUserId: recipient.userId,
+        amount: created.amount,
+        feeAmount: pricing.feeAmount,
+        taxAmount: pricing.taxAmount,
+        totalAmount: created.amount + pricing.feeAmount + pricing.taxAmount,
+        currencyCode: created.currencyCode,
+        countryCode: created.countryCode,
+        environment: created.environment,
+      },
+    });
+    if (this.notifications !== undefined) {
+      await this.notifications.createWithClient(
+        database,
+        buildCompletedTransferNotification({
+          audience: "SENDER",
+          recipientUserId: userId,
+          transferId: created.id,
+          transferReference: created.publicReference,
+          receiptReference: receipt.publicReference,
+          amount: created.amount,
+          currencyCode: created.currencyCode,
+          countryCode: created.countryCode,
+          environment: created.environment,
+        }),
+        userId,
+      );
+      await this.notifications.createWithClient(
+        database,
+        buildCompletedTransferNotification({
+          audience: "RECIPIENT",
+          recipientUserId: recipient.userId,
+          transferId: created.id,
+          transferReference: created.publicReference,
+          receiptReference: receipt.publicReference,
+          amount: created.amount,
+          currencyCode: created.currencyCode,
+          countryCode: created.countryCode,
+          environment: created.environment,
+        }),
+        userId,
+      );
+    }
+    await database.transferAudit.create({
+      data: {
+        transferId: created.id,
+        actorUserId: userId,
+        action: "transfer.mansa.complete",
+        details: {
+          paymentId: payment.id,
+          recipientUserId: recipient.userId,
+          pricingRuleId: pricing.ruleId,
+          pricingRuleVersion: pricing.ruleVersion,
+          receiptReference: receipt.publicReference,
+        },
+      },
+    });
+    return {
+      ...created,
+      receipt: {
+        id: receipt.id,
+        publicReference: receipt.publicReference,
+        status: receipt.status,
+      },
+    };
   }
   async decideReview(
     id: string,
@@ -1777,155 +1838,15 @@ export class TransferService {
 
     try {
       const created = await this.prisma.$transaction(
-        async (database) => {
-          let expiresAt: Date;
-          if (expenseCollection === undefined) {
-            const policy = await policyService?.read(database);
-            if (policy === undefined)
-              throw new ServiceUnavailableException("Request expiry policy unavailable");
-            expiresAt = new Date(Date.now() + policy.requestDays * 86_400_000);
-          } else {
-            if (input.expiresAt === undefined)
-              throw new BadRequestException("Expense collection expiry is required");
-            expiresAt = new Date(input.expiresAt);
-            if (!Number.isFinite(expiresAt.getTime()) || expiresAt <= new Date())
-              throw new BadRequestException("Payment request must expire in the future");
-          }
-          const requesterKyc = await database.kycProfile.findUnique({ where: { userId } });
-          if (!isKycEligible(requesterKyc?.status, requesterKyc?.expiresAt))
-            throw new ForbiddenException("Requester KYC approval is required");
-          const handle = input.recipientHandle?.toLowerCase();
-          const recipient =
-            handle === undefined
-              ? null
-              : await database.userProfile.findFirst({
-                  where: {
-                    ...(expectedRecipientId === undefined ? {} : { userId: expectedRecipientId }),
-                    OR: [{ username: handle }, { mansaIdentifier: handle }],
-                  },
-                  include: {
-                    user: { select: { kycProfile: { select: { status: true, expiresAt: true } } } },
-                  },
-                });
-          if (
-            (handle !== undefined && (recipient === null || recipient.userId === userId)) ||
-            (expectedRecipientId !== undefined && recipient?.userId !== expectedRecipientId)
-          )
-            throw new NotFoundException("Recipient not found");
-          if (
-            recipient !== null &&
-            !isKycEligible(recipient.user.kycProfile?.status, recipient.user.kycProfile?.expiresAt)
-          )
-            throw new BadRequestException("Recipient KYC approval is required");
-          if (expenseCollection !== undefined) {
-            if (
-              input.amount === undefined ||
-              input.reference === undefined ||
-              expectedRecipientId === undefined
-            )
-              throw new BadRequestException("Expense collection context is incomplete");
-            // Write the same row as close/cancel so issuance and finalization cannot cross.
-            const open = await database.expenseShare.updateMany({
-              where: {
-                id: expenseCollection.shareId,
-                publicReference: input.reference,
-                creatorUserId: userId,
-                environment: input.environment,
-                countryCode: input.countryCode,
-                currencyCode: input.currencyCode,
-                status: "OPEN",
-              },
-              data: { status: "OPEN" },
-            });
-            if (open.count !== 1) throw new ConflictException("The expense share is already final");
-          }
-          const item = await database.clientPaymentRequest.create({
-            data: {
-              publicReference: `cpr_${randomUUID().replaceAll("-", "")}`,
-              requesterUserId: userId,
-              recipientUserId: recipient?.userId ?? null,
-              recipientHandle: handle ?? null,
-              amount: input.amount === undefined ? null : BigInt(input.amount),
-              currencyCode: input.currencyCode,
-              countryCode: input.countryCode,
-              environment: input.environment,
-              reason: input.reason?.trim() ?? null,
-              reference: input.reference?.trim() ?? null,
-              expiresAt,
-              maxUses: input.maxUses ?? 1,
-              idempotencyKey: input.idempotencyKey,
-              requestHash: hash,
-            },
-          });
-          if (expenseCollection !== undefined) {
-            if (item.recipientUserId === null || item.amount === null)
-              throw new ConflictException("The collection request is incomplete");
-            const linked = await database.expenseShareParticipant.updateMany({
-              where: {
-                id: expenseCollection.participantId,
-                expenseShareId: expenseCollection.shareId,
-                userId: item.recipientUserId,
-                amount: item.amount,
-                status: "PENDING",
-                paymentRequestPublicReference: null,
-              },
-              data: { paymentRequestPublicReference: item.publicReference },
-            });
-            if (linked.count !== 1)
-              throw new ConflictException("The participant is no longer available for collection");
-          }
-          await database.clientPaymentRequestAudit.create({
-            data: {
-              clientPaymentRequestId: item.id,
-              actorUserId: userId,
-              action: "client.payment_request.create",
-              details: {
-                recipientUserId: recipient?.userId ?? null,
-                hasFixedAmount: item.amount !== null,
-              },
-            },
-          });
-          if (recipient !== null && this.notifications !== undefined) {
-            await this.notifications.createWithClient(
-              database,
-              {
-                recipientUserId: recipient.userId,
-                type:
-                  expenseCollection === undefined
-                    ? "client.payment_request.received"
-                    : "client.expense_share.received",
-                category: "TRANSACTION",
-                priority: "HIGH",
-                sensitivity: "PRIVATE",
-                title:
-                  expenseCollection === undefined
-                    ? "Demande d’argent reçue"
-                    : "Nouvelle dépense partagée",
-                body:
-                  expenseCollection === undefined
-                    ? `Une demande de ${item.amount?.toString() ?? "montant libre"} ${item.currencyCode} vous attend.`
-                    : "Une part vous a été attribuée. Consultez le montant et l’échéance dans Activité.",
-                locale: "fr-FR",
-                countryCode: item.countryCode,
-                environment: item.environment,
-                idempotencyKey: `client-payment-request-notification:${item.id}`,
-                source: "transfer-service",
-                businessReference:
-                  expenseCollection === undefined
-                    ? item.publicReference
-                    : (input.reference ?? item.publicReference),
-                correlationId: item.id,
-                metadata: {
-                  kind: "CLIENT_PAYMENT_REQUEST",
-                  expiresAt: item.expiresAt.toISOString(),
-                },
-                expiresAt: item.expiresAt.toISOString(),
-              },
-              userId,
-            );
-          }
-          return item;
-        },
+        (database) =>
+          this.createClientPaymentRequestWithClient(
+            database,
+            input,
+            userId,
+            hash,
+            expectedRecipientId,
+            expenseCollection,
+          ),
         { isolationLevel: "Serializable" },
       );
       return this.serializeClientPaymentRequest(created);
@@ -1947,6 +1868,164 @@ export class TransferService {
         throw new ConflictException("The saved payment request targets a different recipient");
       return this.resolveClientPaymentRequestIdempotency(concurrent, hash, userId);
     }
+  }
+
+  private async createClientPaymentRequestWithClient(
+    database: Prisma.TransactionClient,
+    input: CreateClientPaymentRequestDto,
+    userId: string,
+    hash: string,
+    expectedRecipientId?: string,
+    expenseCollection?: { shareId: string; participantId: string },
+  ) {
+    const policyService = this.expiryPolicy;
+    let expiresAt: Date;
+    if (expenseCollection === undefined) {
+      const policy = await policyService?.read(database);
+      if (policy === undefined)
+        throw new ServiceUnavailableException("Request expiry policy unavailable");
+      expiresAt = new Date(Date.now() + policy.requestDays * 86_400_000);
+    } else {
+      if (input.expiresAt === undefined)
+        throw new BadRequestException("Expense collection expiry is required");
+      expiresAt = new Date(input.expiresAt);
+      if (!Number.isFinite(expiresAt.getTime()) || expiresAt <= new Date())
+        throw new BadRequestException("Payment request must expire in the future");
+    }
+    const requesterKyc = await database.kycProfile.findUnique({ where: { userId } });
+    if (!isKycEligible(requesterKyc?.status, requesterKyc?.expiresAt))
+      throw new ForbiddenException("Requester KYC approval is required");
+    const handle = input.recipientHandle?.toLowerCase();
+    const recipient =
+      handle === undefined
+        ? null
+        : await database.userProfile.findFirst({
+            where: {
+              ...(expectedRecipientId === undefined ? {} : { userId: expectedRecipientId }),
+              OR: [{ username: handle }, { mansaIdentifier: handle }],
+            },
+            include: {
+              user: { select: { kycProfile: { select: { status: true, expiresAt: true } } } },
+            },
+          });
+    if (
+      (handle !== undefined && (recipient === null || recipient.userId === userId)) ||
+      (expectedRecipientId !== undefined && recipient?.userId !== expectedRecipientId)
+    )
+      throw new NotFoundException("Recipient not found");
+    if (
+      recipient !== null &&
+      !isKycEligible(recipient.user.kycProfile?.status, recipient.user.kycProfile?.expiresAt)
+    )
+      throw new BadRequestException("Recipient KYC approval is required");
+    if (expenseCollection !== undefined) {
+      if (
+        input.amount === undefined ||
+        input.reference === undefined ||
+        expectedRecipientId === undefined
+      )
+        throw new BadRequestException("Expense collection context is incomplete");
+      // Write the same row as close/cancel so issuance and finalization cannot cross.
+      const open = await database.expenseShare.updateMany({
+        where: {
+          id: expenseCollection.shareId,
+          publicReference: input.reference,
+          creatorUserId: userId,
+          environment: input.environment,
+          countryCode: input.countryCode,
+          currencyCode: input.currencyCode,
+          status: "OPEN",
+        },
+        data: { status: "OPEN" },
+      });
+      if (open.count !== 1) throw new ConflictException("The expense share is already final");
+    }
+    const item = await database.clientPaymentRequest.create({
+      data: {
+        publicReference: `cpr_${randomUUID().replaceAll("-", "")}`,
+        requesterUserId: userId,
+        recipientUserId: recipient?.userId ?? null,
+        recipientHandle: handle ?? null,
+        amount: input.amount === undefined ? null : BigInt(input.amount),
+        currencyCode: input.currencyCode,
+        countryCode: input.countryCode,
+        environment: input.environment,
+        reason: input.reason?.trim() ?? null,
+        reference: input.reference?.trim() ?? null,
+        expiresAt,
+        maxUses: input.maxUses ?? 1,
+        idempotencyKey: input.idempotencyKey,
+        requestHash: hash,
+      },
+    });
+    if (expenseCollection !== undefined) {
+      if (item.recipientUserId === null || item.amount === null)
+        throw new ConflictException("The collection request is incomplete");
+      const linked = await database.expenseShareParticipant.updateMany({
+        where: {
+          id: expenseCollection.participantId,
+          expenseShareId: expenseCollection.shareId,
+          userId: item.recipientUserId,
+          amount: item.amount,
+          status: "PENDING",
+          paymentRequestPublicReference: null,
+        },
+        data: { paymentRequestPublicReference: item.publicReference },
+      });
+      if (linked.count !== 1)
+        throw new ConflictException("The participant is no longer available for collection");
+    }
+    await database.clientPaymentRequestAudit.create({
+      data: {
+        clientPaymentRequestId: item.id,
+        actorUserId: userId,
+        action: "client.payment_request.create",
+        details: {
+          recipientUserId: recipient?.userId ?? null,
+          hasFixedAmount: item.amount !== null,
+        },
+      },
+    });
+    if (recipient !== null && this.notifications !== undefined) {
+      await this.notifications.createWithClient(
+        database,
+        {
+          recipientUserId: recipient.userId,
+          type:
+            expenseCollection === undefined
+              ? "client.payment_request.received"
+              : "client.expense_share.received",
+          category: "TRANSACTION",
+          priority: "HIGH",
+          sensitivity: "PRIVATE",
+          title:
+            expenseCollection === undefined
+              ? "Demande d’argent reçue"
+              : "Nouvelle dépense partagée",
+          body:
+            expenseCollection === undefined
+              ? `Une demande de ${item.amount?.toString() ?? "montant libre"} ${item.currencyCode} vous attend.`
+              : "Une part vous a été attribuée. Consultez le montant et l’échéance dans Activité.",
+          locale: "fr-FR",
+          countryCode: item.countryCode,
+          environment: item.environment,
+          idempotencyKey: `client-payment-request-notification:${item.id}`,
+          source: "transfer-service",
+          businessReference:
+            expenseCollection === undefined
+              ? item.publicReference
+              : (input.reference ?? item.publicReference),
+          correlationId: item.id,
+          metadata: {
+            kind: "CLIENT_PAYMENT_REQUEST",
+            expiresAt: item.expiresAt.toISOString(),
+          },
+          expiresAt: item.expiresAt.toISOString(),
+        },
+        userId,
+      );
+    }
+    return item;
   }
 
   async reconcileClientPaymentRequest(input: CreateClientPaymentRequestDto, userId: string) {
@@ -2475,22 +2554,162 @@ export class TransferService {
     recipientId: string,
   ) {
     return this.createClientPaymentRequest(
-      {
-        recipientHandle: participant.participantRef,
-        amount: participant.amount.toString(),
-        currencyCode: share.currencyCode,
-        countryCode: share.countryCode,
-        environment: share.environment,
-        idempotencyKey: `expense-share:${share.id}:${participant.participantRef}`,
-        expiresAt: this.expenseCollectionDeadline(share).toISOString(),
-        reason: share.description ?? "Partage de dépense",
-        reference: share.publicReference,
-      },
+      this.expenseCollectionInput(share, participant),
       userId,
       recipientId,
       { shareId: share.id, participantId: participant.id },
     );
   }
+
+  private expenseCollectionInput(
+    share: {
+      id: string;
+      publicReference: string;
+      currencyCode: string;
+      countryCode: string;
+      environment: string;
+      createdAt: Date;
+      description: string | null;
+      collectionExpiresAt?: Date | null;
+    },
+    participant: { participantRef: string; amount: bigint },
+  ): CreateClientPaymentRequestDto {
+    return {
+      recipientHandle: participant.participantRef,
+      amount: participant.amount.toString(),
+      currencyCode: share.currencyCode,
+      countryCode: share.countryCode,
+      environment: share.environment,
+      idempotencyKey: `expense-share:${share.id}:${participant.participantRef}`,
+      expiresAt: this.expenseCollectionDeadline(share).toISOString(),
+      reason: share.description ?? "Partage de dépense",
+      reference: share.publicReference,
+    };
+  }
+
+  private async collectableExpensePart(
+    database: Pick<Prisma.TransactionClient, "expenseShare">,
+    ref: string,
+    participantId: string,
+    userId: string,
+  ) {
+    const share = await database.expenseShare.findFirst({
+      where: { publicReference: ref, creatorUserId: userId, status: "OPEN" },
+      include: { participants: { where: { id: participantId, status: "PENDING" } } },
+    });
+    const participant = share?.participants[0];
+    if (share === null || participant === undefined)
+      throw new NotFoundException("Expense share participant not found");
+    if (participant.userId === null || participant.userId === userId)
+      throw new ConflictException("Participant is not eligible for a payment request");
+    return { share, participant, recipientId: participant.userId };
+  }
+
+  async sendExpenseShareParticipantRequestIdempotent(
+    ref: string,
+    participantId: string,
+    userId: string,
+    headerKey: unknown,
+    body: unknown = {},
+  ) {
+    const key = requireIdempotencyKey(headerKey);
+    if (
+      body === null ||
+      typeof body !== "object" ||
+      Array.isArray(body) ||
+      Object.keys(body).length !== 0
+    )
+      throw new BadRequestException("Expense collection requires an empty body");
+    const { share } = await this.collectableExpensePart(this.prisma, ref, participantId, userId);
+    try {
+      const response = await withSerializationRetry(() =>
+        executeFinancialIdempotency(
+          this.prisma,
+          {
+            userId,
+            route: "POST /v1/transfers/expense-shares/:publicReference/send/:participantId",
+            key,
+            request: { publicReference: ref, participantId, environment: share.environment },
+          },
+          (database) => this.sendExpenseCollectionWithClient(database, ref, participantId, userId),
+          "Serializable",
+        ),
+      );
+      return response.body;
+    } catch (error) {
+      if (serializationError(error) || uniqueError(error))
+        throw new ConflictException(
+          "Expense collection is being processed; retry the same request",
+        );
+      throw error;
+    }
+  }
+
+  private async sendExpenseCollectionWithClient(
+    database: Prisma.TransactionClient,
+    ref: string,
+    participantId: string,
+    userId: string,
+  ) {
+    const { share, participant, recipientId } = await this.collectableExpensePart(
+      database,
+      ref,
+      participantId,
+      userId,
+    );
+    const input = this.expenseCollectionInput(share, participant);
+    const hash = clientPaymentRequestHash(input);
+    let linked = participant.paymentRequestPublicReference;
+    if (linked === null) {
+      const existing = await database.clientPaymentRequest.findUnique({
+        where: {
+          environment_requesterUserId_idempotencyKey: {
+            environment: share.environment,
+            requesterUserId: userId,
+            idempotencyKey: input.idempotencyKey,
+          },
+        },
+      });
+      if (existing !== null)
+        throw new ConflictException(
+          "An existing collection request is not linked to this participant",
+        );
+      const created = await this.createClientPaymentRequestWithClient(
+        database,
+        input,
+        userId,
+        hash,
+        recipientId,
+        { shareId: share.id, participantId },
+      );
+      const saved = await database.expenseShareParticipant.findUnique({
+        where: { id: participantId },
+      });
+      linked = saved?.paymentRequestPublicReference ?? null;
+      if (linked !== created.publicReference)
+        throw new ConflictException("The linked payment request could not be verified");
+    }
+    const request = await database.clientPaymentRequest.findUnique({
+      where: { publicReference: linked },
+    });
+    if (
+      request?.requesterUserId !== userId ||
+      request.recipientUserId !== recipientId ||
+      request.requestHash !== hash ||
+      request.amount !== participant.amount ||
+      request.currencyCode !== share.currencyCode ||
+      request.countryCode !== share.countryCode ||
+      request.environment !== share.environment ||
+      request.reference !== ref ||
+      request.idempotencyKey !== input.idempotencyKey
+    )
+      throw new ConflictException("The linked payment request does not match this expense share");
+    return {
+      status: 201,
+      body: { id: participantId, paymentRequestPublicReference: linked, status: "PENDING" },
+    };
+  }
+
   private expenseCollectionDeadline(share: { createdAt: Date; collectionExpiresAt?: Date | null }) {
     return (
       share.collectionExpiresAt ??
@@ -3037,211 +3256,270 @@ export class TransferService {
     return confirmed?.confirmation?.totalDebit === input.expectedTotalDebit ? confirmed : null;
   }
 
+  async acceptClientPaymentRequestIdempotent(
+    publicReference: string,
+    input: AcceptClientPaymentRequestDto,
+    userId: string,
+    headerKey: unknown,
+  ) {
+    const key = requireIdempotencyKey(headerKey);
+    if (key !== input.idempotencyKey)
+      throw new ConflictException("Header and body idempotency keys must match");
+    try {
+      const response = await withSerializationRetry(() =>
+        executeFinancialIdempotency(
+          this.prisma,
+          {
+            userId,
+            route: "POST /v1/transfers/payment-requests/:publicReference/accept",
+            key,
+            request: {
+              publicReference,
+              input: Object.fromEntries(
+                Object.entries(input).filter(([, value]) => value !== undefined),
+              ),
+            },
+          },
+          async (database) => {
+            const result = await this.acceptClientPaymentRequestWithClient(
+              database,
+              publicReference,
+              input,
+              userId,
+            );
+            if (result === null)
+              return {
+                status: 409,
+                body: {
+                  message: "Payment request has expired",
+                  error: "Conflict",
+                  statusCode: 409,
+                },
+              };
+            return { status: 201, body: JSON.parse(JSON.stringify(result)) as Prisma.JsonValue };
+          },
+          "Serializable",
+          true,
+        ),
+      );
+      if (response.status === 409) throw new ConflictException(response.body);
+      return response.body;
+    } catch (error) {
+      if (isSerializationConflict(error))
+        throw new ConflictException("Payment request was modified concurrently; retry safely");
+      throw error;
+    }
+  }
+
   async acceptClientPaymentRequest(
     publicReference: string,
     input: AcceptClientPaymentRequestDto,
     userId: string,
   ) {
     const result = await this.prisma.$transaction(
-      async (database) => {
-        const item = await database.clientPaymentRequest.findUnique({
-          where: { publicReference },
-          include: {
-            acceptedPayment: {
-              select: acceptedRequestPaymentSelect,
-            },
-            requester: {
-              select: {
-                kycProfile: { select: { status: true, expiresAt: true } },
-                profile: { select: { mansaIdentifier: true } },
-                wallets: {
-                  select: {
-                    id: true,
-                    status: true,
-                    currencyCode: true,
-                    countryCode: true,
-                    environment: true,
-                  },
-                },
-              },
-            },
-          },
-        });
-        if (item === null) throw new NotFoundException("Payment request not found");
-        if (item.status === "ACCEPTED") {
-          const confirmed = await this.confirmedRequestAcceptance(database, item, input, userId);
-          if (confirmed !== null) return confirmed;
-          throw new ConflictException("Payment request is no longer active");
-        }
-        if (item.status !== "ACTIVE")
-          throw new ConflictException("Payment request is no longer active");
-        if (
-          item.requesterUserId === userId ||
-          (item.recipientUserId !== null && item.recipientUserId !== userId)
-        )
-          throw new ForbiddenException("This payment request is not addressed to you");
-        if (
-          item.reference?.startsWith("exp_") &&
-          item.idempotencyKey.startsWith("expense-share:")
-        ) {
-          const share = await database.expenseShare.findFirst({
-            where: {
-              publicReference: item.reference,
-              creatorUserId: item.requesterUserId,
-              status: "OPEN",
-            },
-            select: { id: true },
-          });
-          if (share === null || !item.idempotencyKey.startsWith(`expense-share:${share.id}:`))
-            throw new ConflictException("Expense share is no longer open");
-        }
-        const expire = async () => {
-          await database.clientPaymentRequest.update({
-            where: { id: item.id },
-            data: { status: "EXPIRED" },
-          });
-          await database.clientPaymentRequestAudit.create({
-            data: {
-              clientPaymentRequestId: item.id,
-              actorUserId: userId,
-              action: "client.payment_request.expire",
-            },
-          });
-          await database.expenseShareParticipant.updateMany({
-            where: { paymentRequestPublicReference: item.publicReference, status: "PENDING" },
-            data: { status: "EXPIRED" },
-          });
-          return null;
-        };
-        if (item.expiresAt <= new Date()) return expire();
-        const payerKyc = await database.kycProfile.findUnique({ where: { userId } });
-        if (!isKycEligible(payerKyc?.status, payerKyc?.expiresAt))
-          throw new ForbiddenException("Payer KYC approval is required");
-        if (!isKycEligible(item.requester.kycProfile?.status, item.requester.kycProfile?.expiresAt))
-          throw new BadRequestException("Requester KYC approval is required");
-        const amount = item.amount?.toString() ?? input.amount;
-        if (amount === undefined)
-          throw new BadRequestException("An amount is required for this payment request");
-        if (
-          item.amount !== null &&
-          input.amount !== undefined &&
-          input.amount !== item.amount.toString()
-        )
-          throw new BadRequestException("The requested amount cannot be changed");
-        const pricing = await this.resolveInternalTransferPricing(database, {
-          amount,
-          currencyCode: item.currencyCode,
-          countryCode: item.countryCode,
-          environment: item.environment,
-        });
-        if (pricing.ruleId !== input.pricingRuleId)
-          throw new ConflictException("Payment request pricing changed; review the updated quote");
-        const totalDebit = (BigInt(amount) + pricing.totalFeeAmount).toString();
-        if (input.expectedTotalDebit !== undefined && input.expectedTotalDebit !== totalDebit)
-          throw new ConflictException("Payment request total changed; review the updated quote");
-        const wallets = item.requester.wallets.filter(
-          (wallet) =>
-            wallet.currencyCode === item.currencyCode &&
-            wallet.countryCode === item.countryCode &&
-            wallet.environment === item.environment &&
-            (wallet.status === "ACTIVE" || wallet.status === "LIMITED"),
-        );
-        if (wallets.length !== 1 || wallets[0] === undefined)
-          throw new BadRequestException("A unique compatible requester wallet is required");
-        const requesterHandle = item.requester.profile?.mansaIdentifier;
-        if (requesterHandle === undefined)
-          throw new ConflictException("Requester profile is unavailable");
-        if (item.expiresAt <= new Date()) return expire();
-        const payment = await this.payments.createInternalWithClient(
-          database,
-          {
-            payerWalletId: input.payerWalletId,
-            payeeWalletId: wallets[0].id,
-            amount,
-            currencyCode: item.currencyCode,
-            countryCode: item.countryCode,
-            environment: item.environment,
-            idempotencyKey: `client-payment-request:${item.id}:${input.idempotencyKey}`,
-            description: item.reason ?? `Demande d’argent ${item.publicReference}`,
-            feeAmount: pricing.feeAmount.toString(),
-            ...(pricing.feeAmount > 0n
-              ? { feeRevenueLedgerAccountId: pricing.feeRevenueLedgerAccountId }
-              : {}),
-            taxAmount: pricing.taxAmount.toString(),
-            ...(pricing.taxAmount === 0n || pricing.taxLedgerAccountId === null
-              ? {}
-              : { taxLedgerAccountId: pricing.taxLedgerAccountId }),
-            commissionAmount: pricing.commissionAmount.toString(),
-            ...(pricing.commissionAmount === 0n || pricing.commissionLedgerAccountId === null
-              ? {}
-              : { commissionLedgerAccountId: pricing.commissionLedgerAccountId }),
-          },
-          userId,
-        );
-        const receipt = await issueRequestTransferReceipt(database, payment, {
-          requestId: item.id,
-          payerUserId: userId,
-          requesterUserId: item.requesterUserId,
-          requesterHandle,
-          payerWalletId: input.payerWalletId,
-          amount,
-          currencyCode: item.currencyCode,
-          countryCode: item.countryCode,
-          environment: item.environment,
-          reason: item.reason,
-          feeAmount: pricing.feeAmount,
-          taxAmount: pricing.taxAmount,
-        });
-        const accepted = await database.clientPaymentRequest.update({
-          where: { id: item.id },
-          data: { status: "ACCEPTED", acceptedPaymentId: payment.id, acceptedAt: new Date() },
-        });
-        await database.clientPaymentRequestAudit.create({
-          data: {
-            clientPaymentRequestId: item.id,
-            actorUserId: userId,
-            action: "client.payment_request.accept",
-            details: {
-              paymentId: payment.id,
-              pricingRuleId: pricing.ruleId,
-              pricingRuleVersion: pricing.ruleVersion,
-              totalDebit,
-              receiptReference: receipt.reference,
-            },
-          },
-        });
-        const paidPart = await database.expenseShareParticipant.updateMany({
-          where: { paymentRequestPublicReference: item.publicReference, userId },
-          data: { status: "PAID" },
-        });
-        if (paidPart.count > 0)
-          await this.notifyExpenseShareOutcome(database, item, "PAID", userId);
-        else await this.notifyOrdinaryRequestOutcome(database, item, "ACCEPTED", userId);
-        const linkedParticipant = await database.expenseShareParticipant.findFirst({
-          where: { paymentRequestPublicReference: item.publicReference, userId },
-          select: { expenseShareId: true },
-        });
-        if (linkedParticipant !== null) {
-          const remaining = await database.expenseShareParticipant.count({
-            where: { expenseShareId: linkedParticipant.expenseShareId, status: { not: "PAID" } },
-          });
-          if (remaining === 0) {
-            await database.expenseShare.updateMany({
-              where: { id: linkedParticipant.expenseShareId, status: "OPEN" },
-              data: { status: "CLOSED" },
-            });
-          }
-        }
-        return {
-          ...this.serializeClientPaymentRequest(accepted),
-          confirmation: paymentRequestConfirmation(payment, userId),
-          receipt,
-        };
-      },
+      (database) =>
+        this.acceptClientPaymentRequestWithClient(database, publicReference, input, userId),
       { isolationLevel: "Serializable" },
     );
     if (result === null) throw new ConflictException("Payment request has expired");
     return result;
+  }
+
+  private async acceptClientPaymentRequestWithClient(
+    database: Prisma.TransactionClient,
+    publicReference: string,
+    input: AcceptClientPaymentRequestDto,
+    userId: string,
+  ) {
+    const item = await database.clientPaymentRequest.findUnique({
+      where: { publicReference },
+      include: {
+        acceptedPayment: {
+          select: acceptedRequestPaymentSelect,
+        },
+        requester: {
+          select: {
+            kycProfile: { select: { status: true, expiresAt: true } },
+            profile: { select: { mansaIdentifier: true } },
+            wallets: {
+              select: {
+                id: true,
+                status: true,
+                currencyCode: true,
+                countryCode: true,
+                environment: true,
+              },
+            },
+          },
+        },
+      },
+    });
+    if (item === null) throw new NotFoundException("Payment request not found");
+    if (item.status === "ACCEPTED") {
+      const confirmed = await this.confirmedRequestAcceptance(database, item, input, userId);
+      if (confirmed !== null) return confirmed;
+      throw new ConflictException("Payment request is no longer active");
+    }
+    if (item.status !== "ACTIVE")
+      throw new ConflictException("Payment request is no longer active");
+    if (
+      item.requesterUserId === userId ||
+      (item.recipientUserId !== null && item.recipientUserId !== userId)
+    )
+      throw new ForbiddenException("This payment request is not addressed to you");
+    if (item.reference?.startsWith("exp_") && item.idempotencyKey.startsWith("expense-share:")) {
+      const share = await database.expenseShare.findFirst({
+        where: {
+          publicReference: item.reference,
+          creatorUserId: item.requesterUserId,
+          status: "OPEN",
+        },
+        select: { id: true },
+      });
+      if (share === null || !item.idempotencyKey.startsWith(`expense-share:${share.id}:`))
+        throw new ConflictException("Expense share is no longer open");
+    }
+    const expire = async () => {
+      await database.clientPaymentRequest.update({
+        where: { id: item.id },
+        data: { status: "EXPIRED" },
+      });
+      await database.clientPaymentRequestAudit.create({
+        data: {
+          clientPaymentRequestId: item.id,
+          actorUserId: userId,
+          action: "client.payment_request.expire",
+        },
+      });
+      await database.expenseShareParticipant.updateMany({
+        where: { paymentRequestPublicReference: item.publicReference, status: "PENDING" },
+        data: { status: "EXPIRED" },
+      });
+      return null;
+    };
+    if (item.expiresAt <= new Date()) return expire();
+    const payerKyc = await database.kycProfile.findUnique({ where: { userId } });
+    if (!isKycEligible(payerKyc?.status, payerKyc?.expiresAt))
+      throw new ForbiddenException("Payer KYC approval is required");
+    if (!isKycEligible(item.requester.kycProfile?.status, item.requester.kycProfile?.expiresAt))
+      throw new BadRequestException("Requester KYC approval is required");
+    const amount = item.amount?.toString() ?? input.amount;
+    if (amount === undefined)
+      throw new BadRequestException("An amount is required for this payment request");
+    if (
+      item.amount !== null &&
+      input.amount !== undefined &&
+      input.amount !== item.amount.toString()
+    )
+      throw new BadRequestException("The requested amount cannot be changed");
+    const pricing = await this.resolveInternalTransferPricing(database, {
+      amount,
+      currencyCode: item.currencyCode,
+      countryCode: item.countryCode,
+      environment: item.environment,
+    });
+    if (pricing.ruleId !== input.pricingRuleId)
+      throw new ConflictException("Payment request pricing changed; review the updated quote");
+    const totalDebit = (BigInt(amount) + pricing.totalFeeAmount).toString();
+    if (input.expectedTotalDebit !== undefined && input.expectedTotalDebit !== totalDebit)
+      throw new ConflictException("Payment request total changed; review the updated quote");
+    const wallets = item.requester.wallets.filter(
+      (wallet) =>
+        wallet.currencyCode === item.currencyCode &&
+        wallet.countryCode === item.countryCode &&
+        wallet.environment === item.environment &&
+        (wallet.status === "ACTIVE" || wallet.status === "LIMITED"),
+    );
+    if (wallets.length !== 1 || wallets[0] === undefined)
+      throw new BadRequestException("A unique compatible requester wallet is required");
+    const requesterHandle = item.requester.profile?.mansaIdentifier;
+    if (requesterHandle === undefined)
+      throw new ConflictException("Requester profile is unavailable");
+    if (item.expiresAt <= new Date()) return expire();
+    const payment = await this.payments.createInternalWithClient(
+      database,
+      {
+        payerWalletId: input.payerWalletId,
+        payeeWalletId: wallets[0].id,
+        amount,
+        currencyCode: item.currencyCode,
+        countryCode: item.countryCode,
+        environment: item.environment,
+        idempotencyKey: `client-payment-request:${item.id}:${input.idempotencyKey}`,
+        description: item.reason ?? `Demande d’argent ${item.publicReference}`,
+        feeAmount: pricing.feeAmount.toString(),
+        ...(pricing.feeAmount > 0n
+          ? { feeRevenueLedgerAccountId: pricing.feeRevenueLedgerAccountId }
+          : {}),
+        taxAmount: pricing.taxAmount.toString(),
+        ...(pricing.taxAmount === 0n || pricing.taxLedgerAccountId === null
+          ? {}
+          : { taxLedgerAccountId: pricing.taxLedgerAccountId }),
+        commissionAmount: pricing.commissionAmount.toString(),
+        ...(pricing.commissionAmount === 0n || pricing.commissionLedgerAccountId === null
+          ? {}
+          : { commissionLedgerAccountId: pricing.commissionLedgerAccountId }),
+      },
+      userId,
+    );
+    const receipt = await issueRequestTransferReceipt(database, payment, {
+      requestId: item.id,
+      payerUserId: userId,
+      requesterUserId: item.requesterUserId,
+      requesterHandle,
+      payerWalletId: input.payerWalletId,
+      amount,
+      currencyCode: item.currencyCode,
+      countryCode: item.countryCode,
+      environment: item.environment,
+      reason: item.reason,
+      feeAmount: pricing.feeAmount,
+      taxAmount: pricing.taxAmount,
+    });
+    const accepted = await database.clientPaymentRequest.update({
+      where: { id: item.id },
+      data: { status: "ACCEPTED", acceptedPaymentId: payment.id, acceptedAt: new Date() },
+    });
+    await database.clientPaymentRequestAudit.create({
+      data: {
+        clientPaymentRequestId: item.id,
+        actorUserId: userId,
+        action: "client.payment_request.accept",
+        details: {
+          paymentId: payment.id,
+          pricingRuleId: pricing.ruleId,
+          pricingRuleVersion: pricing.ruleVersion,
+          totalDebit,
+          receiptReference: receipt.reference,
+        },
+      },
+    });
+    const paidPart = await database.expenseShareParticipant.updateMany({
+      where: { paymentRequestPublicReference: item.publicReference, userId },
+      data: { status: "PAID" },
+    });
+    if (paidPart.count > 0) await this.notifyExpenseShareOutcome(database, item, "PAID", userId);
+    else await this.notifyOrdinaryRequestOutcome(database, item, "ACCEPTED", userId);
+    const linkedParticipant = await database.expenseShareParticipant.findFirst({
+      where: { paymentRequestPublicReference: item.publicReference, userId },
+      select: { expenseShareId: true },
+    });
+    if (linkedParticipant !== null) {
+      const remaining = await database.expenseShareParticipant.count({
+        where: { expenseShareId: linkedParticipant.expenseShareId, status: { not: "PAID" } },
+      });
+      if (remaining === 0) {
+        await database.expenseShare.updateMany({
+          where: { id: linkedParticipant.expenseShareId, status: "OPEN" },
+          data: { status: "CLOSED" },
+        });
+      }
+    }
+    return {
+      ...this.serializeClientPaymentRequest(accepted),
+      confirmation: paymentRequestConfirmation(payment, userId),
+      receipt,
+    };
   }
 
   async declineClientPaymentRequest(publicReference: string, userId: string) {

@@ -63,6 +63,40 @@ void test("due reservations are claimed, released and replayable in bounded batc
   assert.doesNotMatch(source, /(?:database|prisma)\.payment|ledger/i);
 });
 
+void test("expiry derives merchant authority from the session and scopes database operations", async () => {
+  const [controller, service] = await Promise.all([
+    readFile(controllerUrl, "utf8"),
+    readFile(serviceUrl, "utf8"),
+  ]);
+  assert.match(
+    controller,
+    /@Post\("stock-reservations\/expire-due"\)\s+@RequireSelfPermissions\(MERCHANT_PERMISSIONS\.inventoryManage\)\s+expireDueStock\([\s\S]*?return this\.stock\.expireDue\(input, key, request\.authentication\.userId\)/,
+  );
+  const expiry = service.split("async expireDue(")[1]?.split(/\n  (?:private )?async /)[0];
+  assert.ok(expiry);
+  assert.match(expiry, /const merchant = await this\.requireMerchant\(userId\)/);
+  assert.match(
+    expiry,
+    /inventoryReservation\.findMany\(\{\s+where: \{\s+merchantProfileId: merchant\.id/,
+  );
+  assert.match(
+    expiry,
+    /inventoryReservation\.updateMany\(\{\s+where: \{\s+id: reservation\.id,\s+merchantProfileId: merchant\.id/,
+  );
+  assert.match(
+    expiry,
+    /inventoryBalance\.findFirst\(\{\s+where: \{ id: line\.inventoryBalanceId, merchantProfileId: merchant\.id \}/,
+  );
+  assert.match(
+    expiry,
+    /inventoryBalance\.updateMany\(\{\s+where: \{\s+id: balance\.id,\s+merchantProfileId: merchant\.id/,
+  );
+  assert.match(
+    expiry,
+    /inventoryReservationExpiryRun\.findFirst\(\{\s+where: \{ merchantProfileId: merchant\.id, idempotencyKeyHash: keyHash \}/,
+  );
+});
+
 void test("order cancellation reuses the atomic reservation release path", async () => {
   const source = await readFile(serviceUrl, "utf8");
   assert.match(source, /async releaseForOrderTransition\(/);

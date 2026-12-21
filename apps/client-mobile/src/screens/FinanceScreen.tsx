@@ -1,7 +1,19 @@
 import { useEffect, useState } from "react";
-import { Image, ScrollView, StyleSheet, Text, View, useWindowDimensions, type ImageSourcePropType } from "react-native";
+import {
+  Image,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+  type ImageSourcePropType,
+} from "react-native";
 import Svg, { Circle, Defs, LinearGradient, Line, Path, Stop } from "react-native-svg";
-import { loadHomeAppearance, pickHomePhoto, saveHomeAppearance } from "../services/home-appearance-device";
+import {
+  loadHomeAppearance,
+  pickHomePhoto,
+  saveHomeAppearance,
+} from "../services/home-appearance-device";
 import { defaultHomeAppearance, type HomeAppearance } from "../theme/home-appearance";
 import { GlassActionButton, GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 import { ClientMotionFrame } from "../components/ClientMotionFrame";
@@ -59,8 +71,13 @@ export type FinanceView =
   | "Tontine";
 
 const financeTheme = clientSpaceThemes.finance;
-const financeMarketsArt = require("../../assets/finance-markets-globe-v1.jpg") as ImageSourcePropType;
-type FinanceProps = ClientRuntime & { initialView?: FinanceView; viewRequestKey?: number; onNavigate?: (view: FinanceView) => void };
+const financeMarketsArt =
+  require("../../assets/finance-markets-globe-v1.jpg") as ImageSourcePropType;
+type FinanceProps = ClientRuntime & {
+  initialView?: FinanceView;
+  viewRequestKey?: number;
+  onNavigate?: (view: FinanceView) => void;
+};
 
 export function FinanceScreen(props: FinanceProps) {
   return (
@@ -82,7 +99,12 @@ function readFinance<T>(
   );
 }
 
-function FinanceJourney({ initialView = "Wallet", viewRequestKey, onNavigate, ...runtime }: FinanceProps) {
+function FinanceJourney({
+  initialView = "Wallet",
+  viewRequestKey,
+  onNavigate,
+  ...runtime
+}: FinanceProps) {
   const [view, setView] = useState<FinanceView>(initialView);
   const [walletBalance, setWalletBalance] = useState<WalletBalance | null>(null);
   const [walletHistory, setWalletHistory] = useState<WalletHistoryEntry[]>([]);
@@ -222,11 +244,13 @@ function FinanceJourney({ initialView = "Wallet", viewRequestKey, onNavigate, ..
     let cancelled = false;
     setBalanceUnavailable(false);
     setWalletHistory([]);
-    void readFinance(runtime.session, getClientWalletHistory).then((history) => {
-      if (!cancelled) setWalletHistory(history);
-    }).catch(() => {
-      if (!cancelled) setWalletHistory([]);
-    });
+    void readFinance(runtime.session, getClientWalletHistory)
+      .then((history) => {
+        if (!cancelled) setWalletHistory(history);
+      })
+      .catch(() => {
+        if (!cancelled) setWalletHistory([]);
+      });
     void readFinance(runtime.session, getClientWalletBalance)
       .then((balance) => {
         if (!cancelled) setWalletBalance(balance);
@@ -278,7 +302,7 @@ function FinanceJourney({ initialView = "Wallet", viewRequestKey, onNavigate, ..
             balanceUnavailable={balanceUnavailable || !online}
             summaryUnavailable={summaryUnavailable}
             onRetry={retryFinance}
-            onOpen={(next) => next === "Analyse" && onNavigate ? onNavigate(next) : setView(next)}
+            onOpen={(next) => (next === "Analyse" && onNavigate ? onNavigate(next) : setView(next))}
             onSetBalanceVisible={(visible) => {
               setBalanceVisible(visible);
               void saveBalanceVisibility(visible).catch(() => {
@@ -299,7 +323,7 @@ function FinanceJourney({ initialView = "Wallet", viewRequestKey, onNavigate, ..
         ) : view === "Analyse" ? (
           <FinanceAnalysisScreen
             runtime={runtime}
-            onBack={() => onNavigate ? onNavigate("Aperçu") : setView("Aperçu")}
+            onBack={() => (onNavigate ? onNavigate("Aperçu") : setView("Aperçu"))}
             onManage={(view) => (onNavigate ?? setView)(view === "savings" ? "Coffres" : "Budgets")}
             decision={analysis}
             capabilityUnavailable={capabilityUnavailable || !online}
@@ -379,17 +403,22 @@ function FinanceOverview({
   walletHistory: WalletHistoryEntry[];
 }) {
   const { height } = useWindowDimensions();
-  const balanceHeroHeight = Math.min(350, Math.max(258, Math.round(height * 0.36)));
+  const balanceHeroHeight = Math.min(290, Math.max(226, Math.round(height * 0.3)));
   const [appearance, setAppearance] = useState<HomeAppearance>(defaultHomeAppearance);
   const [editAppearance, setEditAppearance] = useState(false);
   const [appearanceError, setAppearanceError] = useState<string | null>(null);
   const [savingAppearance, setSavingAppearance] = useState(false);
   useEffect(() => {
     let active = true;
-    if (appearanceScope !== null) void loadHomeAppearance(appearanceScope, "finance").then(value => {
-      if (active) setAppearance(value);
-    }).catch(() => undefined);
-    return () => { active = false; };
+    if (appearanceScope !== null)
+      void loadHomeAppearance(appearanceScope, "finance")
+        .then((value) => {
+          if (active) setAppearance(value);
+        })
+        .catch(() => undefined);
+    return () => {
+      active = false;
+    };
   }, [appearanceScope]);
   const applyAppearance = async (choice: "obsidian" | "sahel" | "photo") => {
     if (appearanceScope === null || savingAppearance) return;
@@ -406,7 +435,9 @@ function FinanceOverview({
       }
       setEditAppearance(false);
     } catch {
-      setAppearanceError("Impossible d’enregistrer ce fond. Choisissez une image JPEG ou PNG de 8 Mo maximum.");
+      setAppearanceError(
+        "Impossible d’enregistrer ce fond. Choisissez une image JPEG ou PNG de 8 Mo maximum.",
+      );
     } finally {
       photo?.dispose();
       setSavingAppearance(false);
@@ -418,9 +449,17 @@ function FinanceOverview({
     currencyCode: string,
     exact?: WalletBalance["exactAccountingBalance"],
   ) => (balanceVisible ? formatWalletAmount(amount, currencyCode, exact) : "••••••");
-  const balanceText = walletBalance === null ? "" : displayAmount(walletBalance.availableBalance, walletBalance.currencyCode);
-  const curve = walletBalance && balanceVisible ? financeBalanceCurve(walletHistory, walletBalance.currencyCode) : null;
-  const balanceParts = balanceVisible ? /^([−-]?\d[\d \u00a0\u202f]*?)(,\d+)?([ \u00a0\u202f]+[^\d]+)$/.exec(balanceText) : null;
+  const balanceText =
+    walletBalance === null
+      ? ""
+      : displayAmount(walletBalance.availableBalance, walletBalance.currencyCode);
+  const curve =
+    walletBalance && balanceVisible
+      ? financeBalanceCurve(walletHistory, walletBalance.currencyCode)
+      : null;
+  const balanceParts = balanceVisible
+    ? /^([−-]?\d[\d \u00a0\u202f]*?)(,\d+)?([ \u00a0\u202f]+[^\d]+)$/.exec(balanceText)
+    : null;
   const entries: {
     description: string;
     icon: MansaIconName;
@@ -488,156 +527,275 @@ function FinanceOverview({
   ];
 
   return (
-    <View style={[styles.financeBackdrop, appearance.kind === "sahel" ? styles.financeCoverWarm : null]}>
-        {appearance.kind === "photo" ? <>
-          <Image accessible={false} source={{ uri: appearance.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+    <View
+      style={[styles.financeBackdrop, appearance.kind === "sahel" ? styles.financeCoverWarm : null]}
+    >
+      {appearance.kind === "photo" ? (
+        <>
+          <Image
+            accessible={false}
+            source={{ uri: appearance.uri }}
+            style={StyleSheet.absoluteFill}
+            resizeMode="cover"
+          />
           <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.financeCoverShade]} />
-        </> : null}
-    <ScrollView contentContainerStyle={styles.overviewContent}>
-      <View style={[styles.balancePanel, { minHeight: balanceHeroHeight }]}>
-        <View style={styles.balancePanelHeader}>
-          <GlassActionButton
-            accentColor={financeTheme.accent}
-            accessibilityHint="Masque ou affiche les montants sur cet appareil"
-            accessibilityLabel={balanceVisible ? "Masquer les montants" : "Afficher les montants"}
-            onPress={() => {
-              onSetBalanceVisible(!balanceVisible);
-            }}
-          >
-            <MansaIcon color={financeTheme.accent} name={balanceVisible ? "eyeOff" : "eye"} />
-          </GlassActionButton>
-        </View>
-        <View style={styles.balanceFocus}>
-        <Text style={styles.balanceLabel}>Solde disponible{walletBalance === null ? "" : ` · ${walletBalance.currencyCode}`}</Text>
-        {walletBalance === null ? (
-          <Text style={styles.balanceUnavailable}>
-            {balanceUnavailable
-              ? "Solde indisponible. Vérifiez la connexion puis réessayez."
-              : "Le solde apparaît après synchronisation sécurisée."}
-          </Text>
-        ) : (
-          <>
-            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.45} accessibilityLabel={balanceVisible ? balanceText : "Montant masqué"} style={styles.balanceValue}>
-              {balanceParts ? <>{balanceParts[1]}<Text style={styles.balanceValueSuffix}>{balanceParts[2]}{balanceParts[3]}</Text></> : balanceText}
+        </>
+      ) : null}
+      <ScrollView contentContainerStyle={styles.overviewContent}>
+        <View style={[styles.balancePanel, { minHeight: balanceHeroHeight }]}>
+          <View style={styles.balancePanelHeader}>
+            <GlassActionButton
+              accentColor={financeTheme.accent}
+              accessibilityHint="Masque ou affiche les montants sur cet appareil"
+              accessibilityLabel={balanceVisible ? "Masquer les montants" : "Afficher les montants"}
+              onPress={() => {
+                onSetBalanceVisible(!balanceVisible);
+              }}
+            >
+              <MansaIcon color={financeTheme.accent} name={balanceVisible ? "eyeOff" : "eye"} />
+            </GlassActionButton>
+          </View>
+          <View style={styles.balanceFocus}>
+            <Text style={styles.balanceLabel}>
+              Solde disponible{walletBalance === null ? "" : ` · ${walletBalance.currencyCode}`}
             </Text>
-            <View style={styles.balanceDetails}>
-              <Text style={styles.balanceDetail}>
-                Comptable{" "}
-                {displayAmount(
-                  walletBalance.accountingBalance,
-                  walletBalance.currencyCode,
-                  walletBalance.exactAccountingBalance,
-                )}
+            {walletBalance === null ? (
+              <Text style={styles.balanceUnavailable}>
+                {balanceUnavailable
+                  ? "Solde indisponible. Vérifiez la connexion puis réessayez."
+                  : "Le solde apparaît après synchronisation sécurisée."}
               </Text>
-              <Text style={styles.balanceDetail}>
-                Réservé {displayAmount(walletBalance.reservedBalance, walletBalance.currencyCode)}
-              </Text>
-            </View>
-          </>
-        )}
-        </View>
-        <View style={styles.balanceControls}>
-        <MotionPressable
-          accessibilityLabel="Ouvrir le wallet"
-          onPress={() => {
-            onOpen("Wallet");
-          }}
-          style={styles.balanceAccountPill}
-        >
-          <Text style={styles.balanceAccountLabel}>Voir le compte</Text>
-          <MansaIcon color={colors.text} name="chevronRight" size={17} />
-        </MotionPressable>
-        {appearanceScope === null ? null : <MotionPressable accessibilityRole="button" accessibilityState={{ expanded: editAppearance }} onPress={() => setEditAppearance(value => !value)} style={styles.balanceAction}>
-          <Text style={styles.balanceActionText}>Personnaliser le fond</Text><MansaIcon name="sparkle" color={colors.text} size={16} />
-        </MotionPressable>}
-        </View>
-      </View>
-      {editAppearance ? <View style={styles.financeCoverOptions}>
-        {([["obsidian", "Graphite"], ["sahel", "Sable"], ["photo", "Importer une photo"]] as const).map(([id, label]) => <MotionPressable key={id} accessibilityRole="button" accessibilityState={{ selected: appearance.kind === id }} disabled={savingAppearance} onPress={() => void applyAppearance(id)} style={styles.balanceAction}><Text style={styles.balanceActionText}>{label}</Text></MotionPressable>)}
-      </View> : null}
-      {appearanceError ? <Text accessibilityLiveRegion="polite" style={styles.summaryText}>{appearanceError}</Text> : null}
-
-      <View style={styles.financeDirectory}>
-      <View style={styles.trendCard}>
-        <View style={styles.trendHeading}>
-          <View style={styles.trendCopy}>
-            <Text style={styles.eyebrow}>HISTORIQUE DU COMPTE</Text>
-            <Text accessibilityRole="header" style={styles.trendTitle}>Évolution du solde</Text>
-          </View>
-          <GlassActionButton accessibilityLabel="Voir l’historique du compte" accentColor={financeTheme.accent} onPress={() => { onOpen("Wallet"); }}>
-            <MansaIcon name="activity" color={financeTheme.accent} size={19} />
-          </GlassActionButton>
-        </View>
-        {curve ? <>
-          <Svg width="100%" height={112} viewBox="0 0 320 108" preserveAspectRatio="none" accessible={false}>
-            <Defs><LinearGradient id="financeTrend" x1="0%" y1="0%" x2="0%" y2="100%"><Stop offset="0" stopColor={financeTheme.accent} stopOpacity={0.29} /><Stop offset="1" stopColor={financeTheme.accent} stopOpacity={0.015} /></LinearGradient></Defs>
-            {[16, 50, 84].map(y => <Line key={y} x1={8} x2={312} y1={y} y2={y} stroke={colors.border} strokeDasharray="3 5" />)}
-            <Path d={curve.area} fill="url(#financeTrend)" />
-            <Path d={curve.d} stroke={financeTheme.accent} strokeWidth={2.5} strokeLinecap="round" fill="none" />
-            <Circle cx={curve.endpoint.x} cy={curve.endpoint.y} r={4} fill={financeTheme.accent} />
-          </Svg>
-          <View style={styles.trendDates}>
-            <Text style={styles.overviewSubtitle}>{new Date(curve.first).toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}</Text>
-            <Text style={styles.overviewSubtitle}>{new Date(curve.last).toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}</Text>
-          </View>
-          <Text style={styles.overviewSubtitle}>Solde comptable après les opérations enregistrées</Text>
-        </> : <Text style={styles.overviewSubtitle}>{balanceVisible ? "La courbe apparaît quand plusieurs soldes historiques sont disponibles." : "Courbe masquée avec vos montants."}</Text>}
-      </View>
-      <View style={styles.overviewHeading}>
-        <Text accessibilityRole="header" style={styles.overviewTitle}>
-          Gérer mes finances
-        </Text>
-        {spendingTotals.map(({ currencyCode, amount }) => (
-          <Text key={currencyCode} style={styles.overviewSubtitle}>
-            Dépenses catégorisées ({currencyCode}) : {displayAmount(amount, currencyCode)}
-          </Text>
-        ))}
-        {summaryUnavailable ? (
-          <Text style={styles.overviewSubtitle}>Synthèse des dépenses indisponible.</Text>
-        ) : null}
-        {summaryUnavailable || balanceUnavailable ? (
-          <ActionButton
-            accessibilityHint="Relit les données financières sans effectuer d’opération"
-            onPress={onRetry}
-            variant="secondary"
-          >
-            Actualiser les données
-          </ActionButton>
-        ) : null}
-      </View>
-
-      {(["Mon argent", "Planifier", "Suivre"] as const).map((section) => (
-        <View key={section} style={styles.section}>
-          <Text style={styles.sectionTitle}>{section}</Text>
-          <View style={styles.overviewGrid}>
-            {entries
-              .filter((entry) => entry.section === section)
-              .map((entry) => (
-                <MotionPressable
-                  accessibilityLabel={`Ouvrir ${entry.label}`}
-                  key={entry.label}
-                  onPress={() => {
-                    onOpen(entry.label);
-                  }}
-                  style={styles.overviewEntry}
+            ) : (
+              <>
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.45}
+                  accessibilityLabel={balanceVisible ? balanceText : "Montant masqué"}
+                  style={styles.balanceValue}
                 >
-                  <View style={styles.overviewEntryIcon}>
-                    <MansaIcon color={financeTheme.accent} name={entry.icon} size={21} />
-                  </View>
-                  <View style={styles.overviewEntryCopy}>
-                    <Text style={styles.overviewEntryTitle}>{entry.label}</Text>
-                    <Text numberOfLines={2} style={styles.overviewEntryDescription}>
-                      {entry.status ?? entry.description}
-                    </Text>
-                  </View>
-                  <MansaIcon color={colors.textMuted} name="chevronRight" size={16} />
-                </MotionPressable>
-              ))}
+                  {balanceParts ? (
+                    <>
+                      {balanceParts[1]}
+                      <Text style={styles.balanceValueSuffix}>
+                        {balanceParts[2]}
+                        {balanceParts[3]}
+                      </Text>
+                    </>
+                  ) : (
+                    balanceText
+                  )}
+                </Text>
+                <View style={styles.balanceDetails}>
+                  <Text style={styles.balanceDetail}>
+                    Comptable{" "}
+                    {displayAmount(
+                      walletBalance.accountingBalance,
+                      walletBalance.currencyCode,
+                      walletBalance.exactAccountingBalance,
+                    )}
+                  </Text>
+                  <Text style={styles.balanceDetail}>
+                    Réservé{" "}
+                    {displayAmount(walletBalance.reservedBalance, walletBalance.currencyCode)}
+                  </Text>
+                </View>
+              </>
+            )}
+          </View>
+          <View style={styles.balanceControls}>
+            <MotionPressable
+              accessibilityLabel="Ouvrir le wallet"
+              onPress={() => {
+                onOpen("Wallet");
+              }}
+              style={styles.balanceAccountPill}
+            >
+              <Text style={styles.balanceAccountLabel}>Voir le compte</Text>
+              <MansaIcon color={colors.text} name="chevronRight" size={17} />
+            </MotionPressable>
+            {appearanceScope === null ? null : (
+              <MotionPressable
+                accessibilityRole="button"
+                accessibilityState={{ expanded: editAppearance }}
+                onPress={() => setEditAppearance((value) => !value)}
+                style={styles.balanceAction}
+              >
+                <Text style={styles.balanceActionText}>Personnaliser le fond</Text>
+                <MansaIcon name="sparkle" color={colors.text} size={16} />
+              </MotionPressable>
+            )}
           </View>
         </View>
-      ))}
-      </View>
-    </ScrollView>
+        {editAppearance ? (
+          <View style={styles.financeCoverOptions}>
+            {(
+              [
+                ["obsidian", "Graphite"],
+                ["sahel", "Sable"],
+                ["photo", "Importer une photo"],
+              ] as const
+            ).map(([id, label]) => (
+              <MotionPressable
+                key={id}
+                accessibilityRole="button"
+                accessibilityState={{ selected: appearance.kind === id }}
+                disabled={savingAppearance}
+                onPress={() => void applyAppearance(id)}
+                style={styles.balanceAction}
+              >
+                <Text style={styles.balanceActionText}>{label}</Text>
+              </MotionPressable>
+            ))}
+          </View>
+        ) : null}
+        {appearanceError ? (
+          <Text accessibilityLiveRegion="polite" style={styles.summaryText}>
+            {appearanceError}
+          </Text>
+        ) : null}
+
+        <View style={styles.financeDirectory}>
+          <View style={styles.trendCard}>
+            <View style={styles.trendHeading}>
+              <View style={styles.trendCopy}>
+                <Text style={styles.eyebrow}>HISTORIQUE DU COMPTE</Text>
+                <Text accessibilityRole="header" style={styles.trendTitle}>
+                  Évolution du solde
+                </Text>
+              </View>
+              <GlassActionButton
+                accessibilityLabel="Voir l’historique du compte"
+                accentColor={financeTheme.accent}
+                onPress={() => {
+                  onOpen("Wallet");
+                }}
+              >
+                <MansaIcon name="activity" color={financeTheme.accent} size={19} />
+              </GlassActionButton>
+            </View>
+            {curve ? (
+              <>
+                <Svg
+                  width="100%"
+                  height={112}
+                  viewBox="0 0 320 108"
+                  preserveAspectRatio="none"
+                  accessible={false}
+                >
+                  <Defs>
+                    <LinearGradient id="financeTrend" x1="0%" y1="0%" x2="0%" y2="100%">
+                      <Stop offset="0" stopColor={financeTheme.accent} stopOpacity={0.29} />
+                      <Stop offset="1" stopColor={financeTheme.accent} stopOpacity={0.015} />
+                    </LinearGradient>
+                  </Defs>
+                  {[16, 50, 84].map((y) => (
+                    <Line
+                      key={y}
+                      x1={8}
+                      x2={312}
+                      y1={y}
+                      y2={y}
+                      stroke={colors.border}
+                      strokeDasharray="3 5"
+                    />
+                  ))}
+                  <Path d={curve.area} fill="url(#financeTrend)" />
+                  <Path
+                    d={curve.d}
+                    stroke={financeTheme.accent}
+                    strokeWidth={2.5}
+                    strokeLinecap="round"
+                    fill="none"
+                  />
+                  <Circle
+                    cx={curve.endpoint.x}
+                    cy={curve.endpoint.y}
+                    r={4}
+                    fill={financeTheme.accent}
+                  />
+                </Svg>
+                <View style={styles.trendDates}>
+                  <Text style={styles.overviewSubtitle}>
+                    {new Date(curve.first).toLocaleDateString("fr-FR", {
+                      day: "numeric",
+                      month: "short",
+                    })}
+                  </Text>
+                  <Text style={styles.overviewSubtitle}>
+                    {new Date(curve.last).toLocaleDateString("fr-FR", {
+                      day: "numeric",
+                      month: "short",
+                    })}
+                  </Text>
+                </View>
+                <Text style={styles.overviewSubtitle}>
+                  Solde comptable après les opérations enregistrées
+                </Text>
+              </>
+            ) : (
+              <Text style={styles.overviewSubtitle}>
+                {balanceVisible
+                  ? "La courbe apparaît quand plusieurs soldes historiques sont disponibles."
+                  : "Courbe masquée avec vos montants."}
+              </Text>
+            )}
+          </View>
+          <View style={styles.overviewHeading}>
+            <Text accessibilityRole="header" style={styles.overviewTitle}>
+              Gérer mes finances
+            </Text>
+            {spendingTotals.map(({ currencyCode, amount }) => (
+              <Text key={currencyCode} style={styles.overviewSubtitle}>
+                Dépenses catégorisées ({currencyCode}) : {displayAmount(amount, currencyCode)}
+              </Text>
+            ))}
+            {summaryUnavailable ? (
+              <Text style={styles.overviewSubtitle}>Synthèse des dépenses indisponible.</Text>
+            ) : null}
+            {summaryUnavailable || balanceUnavailable ? (
+              <ActionButton
+                accessibilityHint="Relit les données financières sans effectuer d’opération"
+                onPress={onRetry}
+                variant="secondary"
+              >
+                Actualiser les données
+              </ActionButton>
+            ) : null}
+          </View>
+
+          {(["Mon argent", "Planifier", "Suivre"] as const).map((section) => (
+            <View key={section} style={styles.section}>
+              <Text style={styles.sectionTitle}>{section}</Text>
+              <View style={styles.overviewGrid}>
+                {entries
+                  .filter((entry) => entry.section === section)
+                  .map((entry) => (
+                    <MotionPressable
+                      accessibilityLabel={`Ouvrir ${entry.label}`}
+                      key={entry.label}
+                      onPress={() => {
+                        onOpen(entry.label);
+                      }}
+                      style={styles.overviewEntry}
+                    >
+                      <View style={styles.overviewEntryIcon}>
+                        <MansaIcon color={financeTheme.accent} name={entry.icon} size={21} />
+                      </View>
+                      <View style={styles.overviewEntryCopy}>
+                        <Text style={styles.overviewEntryTitle}>{entry.label}</Text>
+                        <Text numberOfLines={2} style={styles.overviewEntryDescription}>
+                          {entry.status ?? entry.description}
+                        </Text>
+                      </View>
+                      <MansaIcon color={colors.textMuted} name="chevronRight" size={16} />
+                    </MotionPressable>
+                  ))}
+              </View>
+            </View>
+          ))}
+        </View>
+      </ScrollView>
     </View>
   );
 }
@@ -656,7 +814,12 @@ function FinanceMarketsScreen() {
   return (
     <ScrollView contentContainerStyle={styles.analysisContent}>
       <View style={styles.marketHero}>
-        <Image accessible={false} source={financeMarketsArt} style={StyleSheet.absoluteFill} resizeMode="cover" />
+        <Image
+          accessible={false}
+          source={financeMarketsArt}
+          style={StyleSheet.absoluteFill}
+          resizeMode="cover"
+        />
         <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.marketHeroShade]} />
         <Text style={styles.eyebrow}>MANSA FINANCES</Text>
         <Text accessibilityRole="header" style={styles.summaryTitle}>
@@ -667,46 +830,66 @@ function FinanceMarketsScreen() {
         </Text>
       </View>
       <View style={styles.marketActions}>
-        <MotionPressable accessibilityState={{ selected: demo }} onPress={() => { setDemo(value => !value); }} style={[styles.marketTab, demo && styles.marketTabSelected]}>
-          <Text style={styles.marketTabText}>{demo ? "Quitter la démo" : "Explorer en démonstration"}</Text>
+        <MotionPressable
+          accessibilityState={{ selected: demo }}
+          onPress={() => {
+            setDemo((value) => !value);
+          }}
+          style={[styles.marketTab, demo && styles.marketTabSelected]}
+        >
+          <Text style={styles.marketTabText}>
+            {demo ? "Quitter la démo" : "Explorer en démonstration"}
+          </Text>
         </MotionPressable>
-        <MotionPressable accessibilityState={{ expanded: showMap }} onPress={() => { setShowMap(value => !value); }} style={styles.marketTab}>
-          <Text style={styles.marketTabText}>{showMap ? "Masquer la carte" : "Zones de marché"}</Text>
+        <MotionPressable
+          accessibilityState={{ expanded: showMap }}
+          onPress={() => {
+            setShowMap((value) => !value);
+          }}
+          style={styles.marketTab}
+        >
+          <Text style={styles.marketTabText}>
+            {showMap ? "Masquer la carte" : "Zones de marché"}
+          </Text>
         </MotionPressable>
       </View>
       {showMap ? <FinanceWorldMap /> : null}
-      {demo ? <MarketDemo /> : <>
-      <View accessibilityRole="tablist" style={styles.marketTabs}>
-        {markets.map((market) => {
-          const selected = market.label === selectedMarket;
-          return (
-            <MotionPressable
-              accessibilityLabel={`Afficher ${market.label}`}
-              accessibilityRole="tab"
-              accessibilityState={{ selected }}
-              key={market.label}
-              onPress={() => {
-                setSelectedMarket(market.label);
-              }}
-              style={[styles.marketTab, selected && styles.marketTabSelected]}
-            >
-              <Text style={[styles.marketTabText, selected && styles.marketTabTextSelected]}>
-                {market.label}
-              </Text>
-            </MotionPressable>
-          );
-        })}
-      </View>
-      <GlassPanel accentColor={financeTheme.accent} style={styles.summary}>
-        <Text style={styles.summaryTitle}>{current.label}</Text>
-        <Text style={styles.summaryText}>{current.description}</Text>
-        <Text style={styles.marketNotice}>
-          Aucune cotation, valeur de portefeuille, actif, conseil, rendement ou ordre n’est affiché
-          tant qu’un fournisseur de données et les contrôles réglementaires ne sont pas activés dans
-          Mansa Control.
-        </Text>
-      </GlassPanel>
-      </>}
+      {demo ? (
+        <MarketDemo />
+      ) : (
+        <>
+          <View accessibilityRole="tablist" style={styles.marketTabs}>
+            {markets.map((market) => {
+              const selected = market.label === selectedMarket;
+              return (
+                <MotionPressable
+                  accessibilityLabel={`Afficher ${market.label}`}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected }}
+                  key={market.label}
+                  onPress={() => {
+                    setSelectedMarket(market.label);
+                  }}
+                  style={[styles.marketTab, selected && styles.marketTabSelected]}
+                >
+                  <Text style={[styles.marketTabText, selected && styles.marketTabTextSelected]}>
+                    {market.label}
+                  </Text>
+                </MotionPressable>
+              );
+            })}
+          </View>
+          <GlassPanel accentColor={financeTheme.accent} style={styles.summary}>
+            <Text style={styles.summaryTitle}>{current.label}</Text>
+            <Text style={styles.summaryText}>{current.description}</Text>
+            <Text style={styles.marketNotice}>
+              Aucune cotation, valeur de portefeuille, actif, conseil, rendement ou ordre n’est
+              affiché tant qu’un fournisseur de données et les contrôles réglementaires ne sont pas
+              activés dans Mansa Control.
+            </Text>
+          </GlassPanel>
+        </>
+      )}
     </ScrollView>
   );
 }
@@ -747,11 +930,18 @@ function FinanceAnalysisScreen({
   const analysisStatus = (message: string, retry = false) => (
     <View accessibilityLiveRegion="polite" style={styles.analysisState}>
       <MotionPressable accessibilityRole="button" onPress={onBack} style={styles.balanceAction}>
-        <MansaIcon name="chevronLeft" color={colors.text} size={19} /><Text style={styles.balanceActionText}>Retour à Finances</Text>
+        <MansaIcon name="chevronLeft" color={colors.text} size={19} />
+        <Text style={styles.balanceActionText}>Retour à Finances</Text>
       </MotionPressable>
-      <Text accessibilityRole="header" style={styles.journeyTitle}>Analyse</Text>
+      <Text accessibilityRole="header" style={styles.journeyTitle}>
+        Analyse
+      </Text>
       <Text style={styles.summaryText}>{message}</Text>
-      {retry ? <ActionButton accessibilityHint="Revérifie l’accès à l’analyse" onPress={onRetry}>Réessayer</ActionButton> : null}
+      {retry ? (
+        <ActionButton accessibilityHint="Revérifie l’accès à l’analyse" onPress={onRetry}>
+          Réessayer
+        </ActionButton>
+      ) : null}
     </View>
   );
   if (capabilityUnavailable) {
@@ -761,97 +951,110 @@ function FinanceAnalysisScreen({
     return analysisStatus("Chargement de l’analyse…");
   }
   if (!decision.visible || !decision.allowed) {
-    return analysisStatus(decision.clientMessage ?? "L’analyse financière n’est pas disponible pour votre compte.");
+    return analysisStatus(
+      decision.clientMessage ?? "L’analyse financière n’est pas disponible pour votre compte.",
+    );
   }
   const displayAmount = (amount: string, currencyCode: string) =>
     balanceVisible ? formatMinorAmount(amount, currencyCode) : "••••••";
   return (
-    <HomeAnalysisScreen {...runtime} scope="finance" onBack={onBack} onManageFinance={onManage} financeSubscriptionDetails={
-      <>
-        {summaryUnavailable || analysisIncomplete ? (
-          <GlassPanel style={styles.summary}>
-            <Text accessibilityLiveRegion="polite" style={styles.summaryText}>
-              Certaines données n’ont pas pu être chargées.
-            </Text>
-            <ActionButton
-              accessibilityHint="Recharge les synthèses"
-              onPress={onRetry}
-              variant="secondary"
-            >
-              Actualiser l’analyse
-            </ActionButton>
-          </GlassPanel>
-        ) : null}
-      {subscriptionCandidates.length === 0 &&
-      subscriptionOverview.length === 0 &&
-      subscriptionPriceChanges.length === 0 ? null : (
-        <GlassPanel style={styles.summary}>
-          <Text style={styles.summaryTitle}>Abonnements détectés</Text>
-          <Text style={styles.summaryText}>
-            Estimations basées sur des paiements mensuels répétés.
-          </Text>
-          {subscriptionOverview.map((item) => (
-            <Text key={item.currencyCode} style={styles.summaryText}>
-              Confirmés · {displayAmount(item.estimatedMonthlyAmount, item.currencyCode)} / mois ·{" "}
-              {displayAmount(item.estimatedAnnualAmount, item.currencyCode)} / an ·{" "}
-              {String(item.dueIn30Days)} échéance(s) sous 30 jours
-            </Text>
-          ))}
-          {subscriptionPriceChanges.map((item) => (
-            <Text key={`${item.merchantId}-${item.currencyCode}`} style={styles.summaryText}>
-              Hausse potentielle · {item.merchantName} ·{" "}
-              {displayAmount(item.currentAmount, item.currencyCode)} au lieu de{" "}
-              {displayAmount(item.previousAmount, item.currencyCode)}
-            </Text>
-          ))}
-          {subscriptionCandidates.map((item) => (
-            <View
-              key={`${item.merchantId}-${item.currencyCode}`}
-              style={styles.subscriptionCandidate}
-            >
-              <Text style={styles.summaryText}>
-                {item.merchantName} · {displayAmount(item.amount, item.currencyCode)} · prochain
-                passage estimé le {new Date(item.nextExpectedAt).toLocaleDateString()}
-                {" · "}
-                {item.confidence === "CONFIRMED_BY_USER"
-                  ? "confirmé par vous"
-                  : item.confidence === "MEDIUM"
-                    ? `${String(item.observations)} paiements observés`
-                    : "à confirmer"}
+    <HomeAnalysisScreen
+      {...runtime}
+      scope="finance"
+      onBack={onBack}
+      onManageFinance={onManage}
+      financeSubscriptionDetails={
+        <>
+          {summaryUnavailable || analysisIncomplete ? (
+            <GlassPanel style={styles.summary}>
+              <Text accessibilityLiveRegion="polite" style={styles.summaryText}>
+                Certaines données n’ont pas pu être chargées.
               </Text>
-              {item.decision === "CONFIRMED" ? null : (
-                <View style={styles.subscriptionActions}>
-                  <MotionPressable
-                    onPress={() => {
-                      onSubscriptionDecision(item.merchantId, item.currencyCode, "CONFIRMED");
-                    }}
-                    style={styles.subscriptionAction}
-                  >
-                    <Text style={styles.subscriptionActionText}>Confirmer</Text>
-                  </MotionPressable>
-                  <MotionPressable
-                    onPress={() => {
-                      onSubscriptionDecision(item.merchantId, item.currencyCode, "IGNORED");
-                    }}
-                    style={styles.subscriptionAction}
-                  >
-                    <Text style={styles.subscriptionActionText}>Ignorer</Text>
-                  </MotionPressable>
+              <ActionButton
+                accessibilityHint="Recharge les synthèses"
+                onPress={onRetry}
+                variant="secondary"
+              >
+                Actualiser l’analyse
+              </ActionButton>
+            </GlassPanel>
+          ) : null}
+          {subscriptionCandidates.length === 0 &&
+          subscriptionOverview.length === 0 &&
+          subscriptionPriceChanges.length === 0 ? null : (
+            <GlassPanel style={styles.summary}>
+              <Text style={styles.summaryTitle}>Abonnements détectés</Text>
+              <Text style={styles.summaryText}>
+                Estimations basées sur des paiements mensuels répétés.
+              </Text>
+              {subscriptionOverview.map((item) => (
+                <Text key={item.currencyCode} style={styles.summaryText}>
+                  Confirmés · {displayAmount(item.estimatedMonthlyAmount, item.currencyCode)} / mois
+                  · {displayAmount(item.estimatedAnnualAmount, item.currencyCode)} / an ·{" "}
+                  {String(item.dueIn30Days)} échéance(s) sous 30 jours
+                </Text>
+              ))}
+              {subscriptionPriceChanges.map((item) => (
+                <Text key={`${item.merchantId}-${item.currencyCode}`} style={styles.summaryText}>
+                  Hausse potentielle · {item.merchantName} ·{" "}
+                  {displayAmount(item.currentAmount, item.currencyCode)} au lieu de{" "}
+                  {displayAmount(item.previousAmount, item.currencyCode)}
+                </Text>
+              ))}
+              {subscriptionCandidates.map((item) => (
+                <View
+                  key={`${item.merchantId}-${item.currencyCode}`}
+                  style={styles.subscriptionCandidate}
+                >
+                  <Text style={styles.summaryText}>
+                    {item.merchantName} · {displayAmount(item.amount, item.currencyCode)} · prochain
+                    passage estimé le {new Date(item.nextExpectedAt).toLocaleDateString()}
+                    {" · "}
+                    {item.confidence === "CONFIRMED_BY_USER"
+                      ? "confirmé par vous"
+                      : item.confidence === "MEDIUM"
+                        ? `${String(item.observations)} paiements observés`
+                        : "à confirmer"}
+                  </Text>
+                  {item.decision === "CONFIRMED" ? null : (
+                    <View style={styles.subscriptionActions}>
+                      <MotionPressable
+                        onPress={() => {
+                          onSubscriptionDecision(item.merchantId, item.currencyCode, "CONFIRMED");
+                        }}
+                        style={styles.subscriptionAction}
+                      >
+                        <Text style={styles.subscriptionActionText}>Confirmer</Text>
+                      </MotionPressable>
+                      <MotionPressable
+                        onPress={() => {
+                          onSubscriptionDecision(item.merchantId, item.currencyCode, "IGNORED");
+                        }}
+                        style={styles.subscriptionAction}
+                      >
+                        <Text style={styles.subscriptionActionText}>Ignorer</Text>
+                      </MotionPressable>
+                    </View>
+                  )}
                 </View>
-              )}
-            </View>
-          ))}
-        </GlassPanel>
-      )}
-      </>
-    } />
+              ))}
+            </GlassPanel>
+          )}
+        </>
+      }
+    />
   );
 }
 const styles = StyleSheet.create({
   financeBackdrop: { flex: 1, backgroundColor: "#13181B" },
   financeCoverWarm: { backgroundColor: "#392F28" },
   financeCoverShade: { backgroundColor: "rgba(10,12,16,0.54)" },
-  financeCoverOptions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm },
+  financeCoverOptions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
   container: { flex: 1 },
   journeyHeader: {
     alignItems: "center",
@@ -871,29 +1074,92 @@ const styles = StyleSheet.create({
   },
   overviewContent: { flexGrow: 1, gap: spacing.md },
   marketActions: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs },
-  marketHero: { overflow: "hidden", borderRadius: radius.lg, minHeight: 172, justifyContent: "center", gap: spacing.xs, paddingLeft: spacing.md, paddingRight: "35%", backgroundColor: colors.surface },
-  marketHeroShade: { backgroundColor: "rgba(5,12,14,0.28)" },
-  trendCard: { padding: spacing.md, gap: spacing.xs, borderRadius: radius.lg, borderColor: colors.border, borderWidth: StyleSheet.hairlineWidth, backgroundColor: colors.surfaceRaised },
+  marketHero: {
+    overflow: "hidden",
+    borderRadius: radius.lg,
+    minHeight: 142,
+    justifyContent: "center",
+    gap: spacing.xs,
+    paddingVertical: spacing.sm,
+    paddingLeft: spacing.md,
+    paddingRight: "35%",
+    backgroundColor: colors.surface,
+  },
+  marketHeroShade: { backgroundColor: "rgba(5,12,14,0.42)" },
+  trendCard: {
+    padding: spacing.md,
+    gap: spacing.xs,
+    borderRadius: radius.lg,
+    borderColor: colors.border,
+    borderWidth: StyleSheet.hairlineWidth,
+    backgroundColor: colors.surfaceRaised,
+  },
   trendHeading: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
   trendCopy: { flex: 1, gap: spacing.xs },
   trendTitle: { color: colors.text, fontSize: 20, fontWeight: "800", letterSpacing: -0.5 },
   trendDates: { flexDirection: "row", justifyContent: "space-between" },
-  balancePanel: { position: "relative", paddingHorizontal: spacing.lg, paddingTop: 58, paddingBottom: spacing.sm },
-  financeDirectory: { backgroundColor: "rgba(14,17,20,0.92)", borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, flexGrow: 1, padding: spacing.md, paddingBottom: spacing.xl, gap: spacing.md },
+  balancePanel: {
+    position: "relative",
+    paddingHorizontal: spacing.lg,
+    paddingTop: 58,
+    paddingBottom: spacing.sm,
+  },
+  financeDirectory: {
+    backgroundColor: "rgba(14,17,20,0.92)",
+    borderTopLeftRadius: radius.lg,
+    borderTopRightRadius: radius.lg,
+    flexGrow: 1,
+    padding: spacing.md,
+    paddingBottom: spacing.xl,
+    gap: spacing.md,
+  },
   balancePanelHeader: {
     position: "absolute",
     right: spacing.lg,
     top: spacing.sm,
   },
-  balanceFocus: { flex: 1, justifyContent: "center", alignItems: "center", gap: spacing.xs, paddingVertical: spacing.md },
+  balanceFocus: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    gap: spacing.xs,
+    paddingVertical: spacing.md,
+  },
   balanceControls: { alignItems: "center", gap: spacing.xs },
-  balanceAccountPill: { minHeight: 46, flexDirection: "row", alignItems: "center", justifyContent: "center", paddingHorizontal: spacing.lg, gap: spacing.xs, backgroundColor: "rgba(255,255,255,0.12)", borderRadius: radius.pill },
+  balanceAccountPill: {
+    minHeight: 46,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: spacing.lg,
+    gap: spacing.xs,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderRadius: radius.pill,
+  },
   balanceAccountLabel: { color: colors.text, fontSize: typography.body, fontWeight: "700" },
   balanceLabel: { color: colors.text, fontSize: 15, fontWeight: "500", textAlign: "center" },
-  balanceValue: { color: colors.text, fontSize: 64, fontWeight: "800", letterSpacing: -2, fontVariant: ["tabular-nums"], textAlign: "center", width: "100%" },
+  balanceValue: {
+    color: colors.text,
+    fontSize: 64,
+    fontWeight: "800",
+    letterSpacing: -2,
+    fontVariant: ["tabular-nums"],
+    textAlign: "center",
+    width: "100%",
+  },
   balanceValueSuffix: { fontSize: 29, letterSpacing: -0.5 },
-  balanceUnavailable: { color: colors.textMuted, fontSize: typography.body, lineHeight: 22, textAlign: "center" },
-  balanceDetails: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: spacing.sm },
+  balanceUnavailable: {
+    color: colors.textMuted,
+    fontSize: typography.body,
+    lineHeight: 22,
+    textAlign: "center",
+  },
+  balanceDetails: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    gap: spacing.sm,
+  },
   balanceDetail: { color: colors.textMuted, fontSize: typography.caption },
   balanceAction: {
     alignItems: "center",
@@ -909,7 +1175,11 @@ const styles = StyleSheet.create({
   overviewHeading: { gap: 3, paddingHorizontal: spacing.xs },
   overviewTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
   overviewSubtitle: { color: colors.textMuted, fontSize: typography.caption },
-  overviewGrid: { borderRadius: radius.md, backgroundColor: "rgba(255,255,255,0.035)", paddingHorizontal: spacing.sm },
+  overviewGrid: {
+    borderRadius: radius.md,
+    backgroundColor: "rgba(255,255,255,0.035)",
+    paddingHorizontal: spacing.sm,
+  },
   section: { gap: spacing.sm },
   sectionTitle: {
     color: colors.textMuted,

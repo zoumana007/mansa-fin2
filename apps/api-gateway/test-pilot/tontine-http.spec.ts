@@ -112,9 +112,19 @@ void test(
     const passwordOnly = await actor("password", ["tontine.compliance.review"], false);
     const stranger = await actor("stranger");
     async function request(path: string, token: string | null, expected: number, body?: unknown) {
+      const contributionKey =
+        path.endsWith("/initiate") &&
+        typeof body === "object" &&
+        body !== null &&
+        "idempotencyKey" in body
+          ? String(body.idempotencyKey)
+          : /^\/v1\/tontines\/contributions\/[^/]+\/settle$/.test(path)
+            ? `tontine-settle:${path.split("/")[4]}`
+            : undefined;
       const response = await fetch(base + path, {
         method: body === undefined ? "GET" : "POST",
         headers: {
+          ...(contributionKey === undefined ? {} : { "Idempotency-Key": contributionKey }),
           ...(token === null ? {} : { authorization: `Bearer ${token}` }),
           ...(body === undefined ? {} : { "content-type": "application/json" }),
         },

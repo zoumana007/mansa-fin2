@@ -49,6 +49,7 @@ async function post<T>(
   accessToken: string,
   body: unknown,
   fetcher: Fetcher,
+  idempotencyKey?: string,
 ): Promise<T> {
   const destination = walletStatementApiBaseUrl({ apiBaseUrl: baseUrl });
   const payloadBody = JSON.stringify(body);
@@ -58,7 +59,11 @@ async function post<T>(
       redirect: "error",
       cache: "no-store",
       signal,
-      headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        "content-type": "application/json",
+        ...(idempotencyKey === undefined ? {} : { "idempotency-key": idempotencyKey }),
+      },
       body: payloadBody,
     });
     const payload: unknown = await response.json();
@@ -123,7 +128,14 @@ export async function payMerchantQr(
   fetcher: Fetcher = fetch,
 ) {
   return parseCompletedQrPayment(
-    await post<unknown>(baseUrl, "/v1/payments/qr", accessToken, input, fetcher),
+    await post<unknown>(
+      baseUrl,
+      "/v1/payments/qr",
+      accessToken,
+      input,
+      fetcher,
+      input.idempotencyKey,
+    ),
   );
 }
 

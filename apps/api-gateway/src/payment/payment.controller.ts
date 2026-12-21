@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Header,
+  Headers,
   Param,
   ParseUUIDPipe,
   Post,
@@ -29,14 +30,22 @@ export class PaymentController {
   @Post("internal")
   @RequireSelfPermissions(PAYMENT_PERMISSIONS.selfCreate)
   @ApiCreatedResponse()
-  createInternal(@Body() input: CreateInternalPaymentDto, @Req() request: AuthenticatedRequest) {
-    return this.payments.createInternal(input, request.authentication.userId);
+  createInternal(
+    @Body() input: CreateInternalPaymentDto,
+    @Req() request: AuthenticatedRequest,
+    @Headers("idempotency-key") key: string | undefined,
+  ) {
+    return this.payments.createInternalIdempotent(input, request.authentication.userId, key);
   }
   @Post("qr")
   @RequireSelfPermissions(PAYMENT_PERMISSIONS.selfCreate)
   @ApiCreatedResponse()
-  createQr(@Body() input: CreateQrPaymentDto, @Req() request: AuthenticatedRequest) {
-    return this.payments.createQr(input, request.authentication.userId);
+  createQr(
+    @Body() input: CreateQrPaymentDto,
+    @Req() request: AuthenticatedRequest,
+    @Headers("idempotency-key") key: string | undefined,
+  ) {
+    return this.payments.createQrIdempotent(input, request.authentication.userId, key);
   }
   @Post("qr/resolve-pending")
   @Header("Cache-Control", "private, no-store")
@@ -68,6 +77,7 @@ export class PaymentController {
   }
   @Public()
   @Get("qr-receipts/verify/:verificationCode")
+  @Header("Cache-Control", "private, no-store")
   @ApiOkResponse()
   verifyReceipt(@Param("verificationCode") verificationCode: string) {
     return this.payments.verifyReceipt(verificationCode);

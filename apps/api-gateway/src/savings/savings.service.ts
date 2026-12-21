@@ -9,7 +9,14 @@ import {
 
 import { CapabilityDecisionService } from "../capability/capability-decision.service.js";
 import { PrismaService } from "../database/prisma.service.js";
-import { isSerializationConflict } from "../database/serialization-retry.js";
+import {
+  isSerializationConflict,
+  withSerializationRetry,
+} from "../database/serialization-retry.js";
+import {
+  executeFinancialIdempotency,
+  requireIdempotencyKey,
+} from "../database/financial-idempotency.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import {
   hasSufficientExactLedgerBalance,
@@ -326,6 +333,117 @@ export class SavingsService {
     return this.manualMovement(userId, vault, input, true);
   }
 
+  async movementIdempotent(
+    userId: string,
+    vaultId: string,
+    input: SavingsVaultMovementDto,
+    headerKey: unknown,
+    withdraw: boolean,
+  ) {
+    const replayKey = requireIdempotencyKey(headerKey);
+    if (replayKey !== input.idempotencyKey)
+      throw new ConflictException("Header and body idempotency keys must match");
+    // Resolve ownership before replay. Do not hold transaction connections while
+    // requesting another root-client connection during concurrent submissions.
+    const vault = withdraw
+      ? await this.vault(userId, vaultId)
+      : await this.vaultForContribution(userId, vaultId);
+    const other = await this.sourceWallet(userId, input.walletId, true);
+    const amount = savingsMinor(input.amount);
+    if (
+      other.currencyCode !== vault.wallet.currencyCode ||
+      other.countryCode !== vault.wallet.countryCode ||
+      other.environment !== vault.wallet.environment
+    )
+      throw new BadRequestException("Wallet context must match savings vault");
+    const direction = withdraw ? "withdraw" : "fund";
+    const key = `savings:${direction}:${vault.id}:${replayKey}`;
+    if (key.length > 150) throw new BadRequestException("Savings movement replay key is too long");
+    const type = withdraw ? "SAVINGS_VAULT_WITHDRAWAL" : "SAVINGS_VAULT_FUND";
+    const description = withdraw ? "Retrait du coffre" : "Alimentation du coffre";
+    let readinessError: Error | undefined;
+    try {
+      await this.guard(vault.wallet.countryCode, false, true, vault.wallet.environment);
+    } catch (error) {
+      readinessError =
+        error instanceof Error ? error : new Error("Savings capability check failed");
+    }
+    try {
+      const response = await withSerializationRetry(() =>
+        executeFinancialIdempotency(
+          this.prisma,
+          {
+            userId,
+            route: `POST /v1/savings/:vaultId/${direction}`,
+            key: replayKey,
+            request: {
+              vaultId,
+              environment: vault.wallet.environment,
+              walletId: input.walletId,
+              amount: input.amount,
+              idempotencyKey: input.idempotencyKey,
+            },
+          },
+          async (database) => {
+            // Also adopt previously posted movements without posting again.
+            const existing = await database.ledgerTransaction.findUnique({
+              where: {
+                environment_createdByUserId_idempotencyKey: {
+                  environment: vault.wallet.environment,
+                  createdByUserId: userId,
+                  idempotencyKey: key,
+                },
+              },
+              include: {
+                entries: { orderBy: { sequence: "asc" } },
+                journal: { select: { code: true } },
+              },
+            });
+            if (existing !== null)
+              return {
+                status: 201,
+                body: confirmedSavingsMovementReplay(
+                  existing,
+                  savingsMovementPosting(
+                    vault,
+                    other,
+                    amount,
+                    key,
+                    type,
+                    description,
+                    withdraw,
+                    existing.effectiveAt,
+                  ),
+                  userId,
+                ),
+              };
+            if (readinessError !== undefined) throw readinessError;
+            return {
+              status: 201,
+              body: await this.manualMovementWithClient(
+                database,
+                userId,
+                vault,
+                other,
+                amount,
+                key,
+                type,
+                description,
+                withdraw,
+              ),
+            };
+          },
+          "Serializable",
+        ),
+      );
+      return response.body;
+    } catch (error) {
+      if (isSerializationConflict(error) || uniqueError(error))
+        throw new ConflictException("Savings movement is being processed; retry the same request");
+      throw error;
+    }
+  }
+
   private async manualMovement(
     userId: string,
     vault: VaultWithWallet,
@@ -370,24 +488,8 @@ export class SavingsService {
         userId,
       );
     await this.guard(vault.wallet.countryCode, false, true, vault.wallet.environment);
-    return this.atomic(async (database) => {
-      await this.lockActiveVault(database, vault.id, withdraw ? "FREE" : undefined, userId);
-      const current = await database.wallet.findFirst({
-        where: {
-          id: input.walletId,
-          ownerUserId: userId,
-          status: "ACTIVE",
-          type: { in: ["MAIN", "SECONDARY"] },
-        },
-      });
-      if (
-        current?.ledgerAccountId !== other.ledgerAccountId ||
-        current.currencyCode !== other.currencyCode ||
-        current.countryCode !== other.countryCode ||
-        current.environment !== other.environment
-      )
-        throw new ConflictException("Savings funding context changed");
-      const posted = await this.move(
+    return this.atomic((database) =>
+      this.manualMovementWithClient(
         database,
         userId,
         vault,
@@ -397,11 +499,8 @@ export class SavingsService {
         type,
         description,
         withdraw,
-      );
-      if (!isPostedLedgerResult(posted))
-        throw new ConflictException("Savings movement is not confirmed");
-      return { id: posted.id, status: "POSTED" as const };
-    });
+      ),
+    );
   }
 
   async requestWithdrawal(userId: string, vaultId: string, input: SavingsVaultMovementDto) {
@@ -1294,6 +1393,49 @@ export class SavingsService {
     if (membership === null)
       throw new NotFoundException("Savings vault contribution access was not found");
     return membership.vault;
+  }
+
+  private async manualMovementWithClient(
+    database: Prisma.TransactionClient,
+    userId: string,
+    vault: VaultWithWallet,
+    other: SourceWallet,
+    amount: bigint,
+    key: string,
+    type: string,
+    description: string,
+    withdraw: boolean,
+  ) {
+    await this.lockActiveVault(database, vault.id, withdraw ? "FREE" : undefined, userId);
+    const current = await database.wallet.findFirst({
+      where: {
+        id: other.id,
+        ownerUserId: userId,
+        status: "ACTIVE",
+        type: { in: ["MAIN", "SECONDARY"] },
+      },
+    });
+    if (
+      current?.ledgerAccountId !== other.ledgerAccountId ||
+      current.currencyCode !== other.currencyCode ||
+      current.countryCode !== other.countryCode ||
+      current.environment !== other.environment
+    )
+      throw new ConflictException("Savings funding context changed");
+    const posted = await this.move(
+      database,
+      userId,
+      vault,
+      other,
+      amount,
+      key,
+      type,
+      description,
+      withdraw,
+    );
+    if (!isPostedLedgerResult(posted))
+      throw new ConflictException("Savings movement is not confirmed");
+    return { id: posted.id, status: "POSTED" as const };
   }
 
   private async sourceWallet(

@@ -19,6 +19,7 @@ export function SecurityCenterScreen(
   runtime: ClientRuntime & { onBack: () => void; onLogout: () => Promise<void> },
 ) {
   const [sessions, setSessions] = useState<ClientSecuritySession[] | null>(null);
+  const [sessionsOpen, setSessionsOpen] = useState(false);
   const [passkeys, setPasskeys] = useState<ClientPasskey[] | null>(null);
   const [securityAlerts, setSecurityAlerts] = useState<ClientNotification[] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -247,67 +248,81 @@ export function SecurityCenterScreen(
           ) : null}
 
           <GlassPanel accentColor={securityTheme.accent} style={styles.panel}>
-            <Text style={styles.heading}>Appareils et sessions</Text>
-            <Text style={styles.body}>
-              Révoquez immédiatement un appareil que vous ne reconnaissez plus.
-            </Text>
-            {sessions === null ? (
-              <Text style={styles.body}>Impossible de vérifier les sessions actives.</Text>
-            ) : sessions.length === 0 ? (
-              <Text style={styles.body}>Aucune session active détectée.</Text>
-            ) : (
-              sessions.map((securitySession) => (
-                <View key={securitySession.id} style={styles.item}>
-                  <View style={styles.rowBetween}>
-                    <Text style={styles.itemTitle}>
-                      {securitySession.device.name ?? "Appareil MANSA"}
-                    </Text>
-                    {securitySession.current ? (
-                      <Text style={styles.badge}>Cet appareil</Text>
-                    ) : null}
-                  </View>
-                  <Text style={styles.body}>
-                    {securitySession.device.operatingSystem ?? "Système non communiqué"}
-                  </Text>
-                  {securitySession.device.applicationVersion ? (
-                    <Text style={styles.caption}>
-                      Version MANSA : {securitySession.device.applicationVersion}
-                    </Text>
-                  ) : null}
-                  <Text style={styles.caption}>
-                    Dernière activité : {new Date(securitySession.lastActivityAt).toLocaleString()}
-                  </Text>
-                  <Text style={styles.caption}>
-                    Expiration session : {new Date(securitySession.expiresAt).toLocaleString()}
-                  </Text>
+            <MotionPressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: sessionsOpen }}
+              onPress={() => setSessionsOpen((open) => !open)}
+              style={styles.secondaryButton}
+            >
+              <Text style={styles.secondaryText}>
+                {sessionsOpen ? "Masquer les appareils" : "Appareils et sessions"}
+              </Text>
+            </MotionPressable>
+            {sessionsOpen ? (
+              <>
+                <Text style={styles.body}>
+                  Révoquez immédiatement un appareil que vous ne reconnaissez plus.
+                </Text>
+                {sessions === null ? (
+                  <Text style={styles.body}>Impossible de vérifier les sessions actives.</Text>
+                ) : sessions.length === 0 ? (
+                  <Text style={styles.body}>Aucune session active détectée.</Text>
+                ) : (
+                  sessions.map((securitySession) => (
+                    <View key={securitySession.id} style={styles.item}>
+                      <View style={styles.rowBetween}>
+                        <Text style={styles.itemTitle}>
+                          {securitySession.device.name ?? "Appareil MANSA"}
+                        </Text>
+                        {securitySession.current ? (
+                          <Text style={styles.badge}>Cet appareil</Text>
+                        ) : null}
+                      </View>
+                      <Text style={styles.body}>
+                        {securitySession.device.operatingSystem ?? "Système non communiqué"}
+                      </Text>
+                      {securitySession.device.applicationVersion ? (
+                        <Text style={styles.caption}>
+                          Version MANSA : {securitySession.device.applicationVersion}
+                        </Text>
+                      ) : null}
+                      <Text style={styles.caption}>
+                        Dernière activité :{" "}
+                        {new Date(securitySession.lastActivityAt).toLocaleString()}
+                      </Text>
+                      <Text style={styles.caption}>
+                        Expiration session : {new Date(securitySession.expiresAt).toLocaleString()}
+                      </Text>
+                      <MotionPressable
+                        accessibilityLabel={`Révoquer la session ${securitySession.device.name ?? "Appareil MANSA"}`}
+                        disabled={busyId !== null}
+                        onPress={() => {
+                          confirmSessionRevocation(securitySession);
+                        }}
+                        style={styles.dangerButton}
+                      >
+                        <Text style={styles.dangerText}>
+                          {busyId === securitySession.id ? "Révocation…" : "Révoquer la session"}
+                        </Text>
+                      </MotionPressable>
+                    </View>
+                  ))
+                )}
+                {sessions !== null && sessions.length > 0 ? (
                   <MotionPressable
-                    accessibilityLabel={`Révoquer la session ${securitySession.device.name ?? "Appareil MANSA"}`}
+                    accessibilityLabel="Déconnecter tous les appareils"
                     disabled={busyId !== null}
-                    onPress={() => {
-                      confirmSessionRevocation(securitySession);
-                    }}
-                    style={styles.dangerButton}
+                    onPress={confirmGlobalLogout}
+                    style={styles.dangerFilledButton}
                   >
-                    <Text style={styles.dangerText}>
-                      {busyId === securitySession.id ? "Révocation…" : "Révoquer la session"}
+                    <Text style={styles.dangerFilledText}>
+                      {busyId === "all-sessions"
+                        ? "Déconnexion de tous les appareils…"
+                        : "Déconnecter tous les appareils"}
                     </Text>
                   </MotionPressable>
-                </View>
-              ))
-            )}
-            {sessions !== null && sessions.length > 0 ? (
-              <MotionPressable
-                accessibilityLabel="Déconnecter tous les appareils"
-                disabled={busyId !== null}
-                onPress={confirmGlobalLogout}
-                style={styles.dangerFilledButton}
-              >
-                <Text style={styles.dangerFilledText}>
-                  {busyId === "all-sessions"
-                    ? "Déconnexion de tous les appareils…"
-                    : "Déconnecter tous les appareils"}
-                </Text>
-              </MotionPressable>
+                ) : null}
+              </>
             ) : null}
           </GlassPanel>
 

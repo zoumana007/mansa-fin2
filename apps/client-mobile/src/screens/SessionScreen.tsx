@@ -3,11 +3,6 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { GlassIdentityBubble, GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 import type { ClientRuntime } from "../api/client-session";
 import { getClientProfileOverview, kycStatusLabel } from "../api/profile";
-import {
-  listSecuritySessions,
-  revokeSecuritySession,
-  type ClientSecuritySession,
-} from "../api/security-sessions";
 import type { ClientProfileOverview } from "../api/profile";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
@@ -48,46 +43,23 @@ export function SessionScreen({
 }) {
   const [overview, setOverview] = useState<ClientProfileOverview | null>(null);
   const [motionSettingsOpen, setMotionSettingsOpen] = useState(false);
+  const [profilePage, setProfilePage] = useState<"overview" | "preferences">("overview");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [securitySessions, setSecuritySessions] = useState<ClientSecuritySession[]>([]);
-  const [revokingSessionId, setRevokingSessionId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
     setLoading(true);
     setError(null);
     try {
-      const [profileResult, sessionsResult] = await Promise.allSettled([
-        getClientProfileOverview(session),
-        listSecuritySessions(session),
-      ]);
-      if (profileResult.status === "rejected") throw profileResult.reason;
-      setOverview(profileResult.value);
-      setSecuritySessions(sessionsResult.status === "fulfilled" ? sessionsResult.value : []);
+      setOverview(await getClientProfileOverview(session));
     } catch (caught) {
       setOverview(null);
-      setSecuritySessions([]);
       setError(caught instanceof Error ? caught.message : "Profil impossible à charger.");
     } finally {
       setLoading(false);
     }
   }, [connectionState, session]);
-
-  const revoke = async (sessionId: string) => {
-    if (session === null) return;
-    setRevokingSessionId(sessionId);
-    setError(null);
-    try {
-      const result = await revokeSecuritySession(session, sessionId);
-      if (result.current) await onLogout();
-      else await load();
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Session impossible à révoquer.");
-    } finally {
-      setRevokingSessionId(null);
-    }
-  };
 
   useEffect(() => {
     void load();
@@ -97,126 +69,140 @@ export function SessionScreen({
     return <ContentState message="Connectez-vous pour consulter votre profil." state="empty" />;
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView key={profilePage} contentContainerStyle={styles.container}>
+      {profilePage === "overview" ? null : (
+        <MotionPressable
+          accessibilityRole="button"
+          accessibilityLabel="Retour au profil"
+          onPress={() => setProfilePage("overview")}
+          style={styles.back}
+        >
+          <MansaIcon name="chevronLeft" color={profileTheme.accent} size={19} />
+          <Text style={styles.rowLabel}>Profil</Text>
+        </MotionPressable>
+      )}
       <Text accessibilityRole="header" style={styles.title}>
-        Profil
+        {profilePage === "preferences" ? "Préférences" : "Profil"}
       </Text>
-      {connectionState !== "online" ? (
-        <ContentState
-          message="Le profil et le statut KYC nécessitent une connexion."
-          state="empty"
-        />
-      ) : loading && overview === null ? (
-        <ContentState message="Chargement du profil Mansa…" state="loading" />
-      ) : error !== null && overview === null ? (
-        <ContentState message={error} state="error" />
-      ) : (
+      {profilePage === "preferences" ? (
+        <GlassPanel accentColor={profileTheme.accent} style={styles.accountPanel}>
+          <ProfileRow
+            icon="activity"
+            label="Notifications et communications"
+            detail="Choisir les alertes et les canaux"
+            onPress={onOpenNotificationPreferences}
+          />
+          <ProfileRow
+            icon="home"
+            label="Apparence de l’accueil"
+            detail="Ambiance et fond photo"
+            onPress={onOpenHomeAppearance}
+          />
+          <ProfileRow
+            icon="activity"
+            label="Animations, vibrations et sons"
+            detail="Intensité et retour tactile"
+            onPress={() => setMotionSettingsOpen(true)}
+          />
+        </GlassPanel>
+      ) : null}
+      {profilePage === "overview" ? (
         <>
-          {overview?.profile === null || overview?.profile === undefined ? (
+          {connectionState !== "online" ? (
             <ContentState
-              message="Votre profil public Mansa n’est pas encore configuré."
+              message="Le profil et le statut KYC nécessitent une connexion."
               state="empty"
             />
+          ) : loading && overview === null ? (
+            <ContentState message="Chargement du profil Mansa…" state="loading" />
+          ) : error !== null && overview === null ? (
+            <ContentState message={error} state="error" />
           ) : (
-            <GlassPanel accentColor={profileTheme.accent} style={styles.identityCard}>
-              <View style={styles.identityBubble}>
-                <GlassIdentityBubble
-                  initials={`${overview.profile.firstName.slice(0, 1)}${overview.profile.lastName.slice(
-                    0,
-                    1,
-                  )}`.toLocaleUpperCase("fr-FR")}
+            <>
+              {overview?.profile === null || overview?.profile === undefined ? (
+                <ContentState
+                  message="Votre profil public Mansa n’est pas encore configuré."
+                  state="empty"
+                />
+              ) : (
+                <GlassPanel accentColor={profileTheme.accent} style={styles.identityCard}>
+                  <View style={styles.identityBubble}>
+                    <GlassIdentityBubble
+                      initials={`${overview.profile.firstName.slice(0, 1)}${overview.profile.lastName.slice(
+                        0,
+                        1,
+                      )}`.toLocaleUpperCase("fr-FR")}
+                    />
+                  </View>
+                  <View style={styles.identityCopy}>
+                    <Text style={styles.label}>COMPTE MANSA</Text>
+                    <Text style={styles.heading}>
+                      {overview.profile.firstName} {overview.profile.lastName}
+                    </Text>
+                    <Text style={styles.body}>@{overview.profile.username}</Text>
+                    <Text selectable style={styles.reference}>
+                      {overview.profile.mansaIdentifier}
+                    </Text>
+                  </View>
+                  <View style={styles.identityState}>
+                    <MansaIcon color={profileTheme.accent} name="shield" size={16} />
+                    <Text style={styles.identityStateText}>
+                      {overview.kyc === null ? "À vérifier" : kycStatusLabel(overview.kyc.status)}
+                    </Text>
+                  </View>
+                </GlassPanel>
+              )}
+              <View style={styles.quickActions}>
+                <ProfileAction
+                  icon="profile"
+                  label="Mes informations"
+                  onPress={() => {
+                    onOpenProfile(overview?.profile ?? null);
+                  }}
+                />
+                <ProfileAction icon="shield" label="Sécurité" onPress={onOpenSecurityCenter} />
+                <ProfileAction
+                  icon="calendar"
+                  label="Vérification"
+                  onPress={() => {
+                    onOpenKyc(overview?.kyc ?? null);
+                  }}
                 />
               </View>
-              <View style={styles.identityCopy}>
-                <Text style={styles.label}>COMPTE MANSA</Text>
+              <GlassPanel accentColor={profileTheme.accent} style={styles.card}>
+                <Text style={styles.label}>Vérification KYC</Text>
                 <Text style={styles.heading}>
-                  {overview.profile.firstName} {overview.profile.lastName}
+                  {overview?.kyc === null || overview?.kyc === undefined
+                    ? "Non démarré"
+                    : kycStatusLabel(overview.kyc.status)}
                 </Text>
-                <Text style={styles.body}>@{overview.profile.username}</Text>
-                <Text selectable style={styles.reference}>
-                  {overview.profile.mansaIdentifier}
-                </Text>
-              </View>
-              <View style={styles.identityState}>
-                <MansaIcon color={profileTheme.accent} name="shield" size={16} />
-                <Text style={styles.identityStateText}>
-                  {overview.kyc === null ? "À vérifier" : kycStatusLabel(overview.kyc.status)}
-                </Text>
-              </View>
-            </GlassPanel>
-          )}
-          <View style={styles.quickActions}>
-            <ProfileAction
-              icon="profile"
-              label="Mes informations"
-              onPress={() => {
-                onOpenProfile(overview?.profile ?? null);
-              }}
-            />
-            <ProfileAction icon="shield" label="Sécurité" onPress={onOpenSecurityCenter} />
-            <ProfileAction
-              icon="calendar"
-              label="Vérification"
-              onPress={() => {
-                onOpenKyc(overview?.kyc ?? null);
-              }}
-            />
-          </View>
-          <GlassPanel accentColor={profileTheme.accent} style={styles.card}>
-            <Text style={styles.label}>Vérification KYC</Text>
-            <Text style={styles.heading}>
-              {overview?.kyc === null || overview?.kyc === undefined
-                ? "Non démarré"
-                : kycStatusLabel(overview.kyc.status)}
-            </Text>
-            {overview?.kyc === null || overview?.kyc === undefined ? null : (
-              <>
-                <Text style={styles.body}>Niveau actuel : {overview.kyc.level}</Text>
-                <Text style={styles.body}>Niveau demandé : {overview.kyc.requestedLevel}</Text>
-                <Text style={styles.body}>Pays : {overview.kyc.countryCode}</Text>
-                {overview.kyc.expiresAt === null ? null : (
-                  <Text style={styles.body}>
-                    Échéance : {new Date(overview.kyc.expiresAt).toLocaleDateString()}
-                  </Text>
+                {overview?.kyc === null || overview?.kyc === undefined ? null : (
+                  <>
+                    <Text style={styles.body}>Niveau actuel : {overview.kyc.level}</Text>
+                    <Text style={styles.body}>Niveau demandé : {overview.kyc.requestedLevel}</Text>
+                    <Text style={styles.body}>Pays : {overview.kyc.countryCode}</Text>
+                    {overview.kyc.expiresAt === null ? null : (
+                      <Text style={styles.body}>
+                        Échéance : {new Date(overview.kyc.expiresAt).toLocaleDateString()}
+                      </Text>
+                    )}
+                  </>
                 )}
-              </>
-            )}
-          </GlassPanel>
-          <ActionButton
-            accessibilityHint="Recharge le profil et le statut KYC depuis Mansa"
-            disabled={loading}
-            onPress={() => void load()}
-          >
-            Actualiser
-          </ActionButton>
-          {error === null ? null : <ContentState message={error} state="error" />}
-          <GlassPanel accentColor={profileTheme.accent} style={styles.card}>
-            <Text style={styles.label}>Appareils et sessions</Text>
-            {securitySessions.length === 0 ? (
-              <Text style={styles.body}>Aucune session active détectée.</Text>
-            ) : (
-              securitySessions.map((securitySession) => (
-                <View key={securitySession.id} style={styles.sessionRow}>
-                  <Text style={styles.heading}>
-                    {securitySession.device.name ?? "Appareil Mansa"}
-                    {securitySession.current ? " · Cet appareil" : ""}
-                  </Text>
-                  <Text style={styles.body}>
-                    {securitySession.device.operatingSystem ?? "Système non communiqué"} · dernière
-                    activité {new Date(securitySession.lastActivityAt).toLocaleString()}
-                  </Text>
-                  <ActionButton
-                    accessibilityHint="Révoque cette session sur l’appareil concerné"
-                    disabled={revokingSessionId !== null}
-                    onPress={() => void revoke(securitySession.id)}
-                    variant="secondary"
-                  >
-                    {revokingSessionId === securitySession.id ? "Révocation…" : "Révoquer"}
-                  </ActionButton>
-                </View>
-              ))
-            )}
-          </GlassPanel>
+              </GlassPanel>
+              <ActionButton
+                accessibilityHint="Recharge le profil et le statut KYC depuis Mansa"
+                disabled={loading}
+                onPress={() => void load()}
+              >
+                Actualiser
+              </ActionButton>
+              {error === null ? null : <ContentState message={error} state="error" />}
+            </>
+          )}
+        </>
+      ) : null}
+      {profilePage === "overview" ? (
+        <>
           <Text style={styles.sectionTitle}>Mon compte</Text>
           <GlassPanel accentColor={profileTheme.accent} style={styles.accountPanel}>
             <ProfileRow
@@ -270,16 +256,10 @@ export function SessionScreen({
               onPress={onOpenPrivacy}
             />
             <ProfileRow
-              icon="activity"
-              label="Notifications et communications"
-              detail="Choisir les alertes et canaux que vous souhaitez recevoir"
-              onPress={onOpenNotificationPreferences}
-            />
-            <ProfileRow
-              icon="home"
-              label="Apparence de l’accueil"
-              detail="Changer l’ambiance ou le fond photo"
-              onPress={onOpenHomeAppearance}
+              icon="services"
+              label="Préférences"
+              detail="Personnaliser votre expérience MANSA"
+              onPress={() => setProfilePage("preferences")}
             />
           </GlassPanel>
           <Text style={styles.sectionTitle}>Aide et accès</Text>
@@ -298,18 +278,7 @@ export function SessionScreen({
             />
           </GlassPanel>
         </>
-      )}
-      <Text style={styles.sectionTitle}>Sur cet appareil</Text>
-      <GlassPanel accentColor={profileTheme.accent} style={styles.accountPanel}>
-        <ProfileRow
-          icon="activity"
-          label="Animations, vibrations et sons"
-          detail="Choisir l’intensité et le retour tactile"
-          onPress={() => {
-            setMotionSettingsOpen(true);
-          }}
-        />
-      </GlassPanel>
+      ) : null}
       <Text style={styles.body}>
         Votre session est protégée sur cet appareil et peut être révoquée à tout moment.
       </Text>
@@ -320,13 +289,15 @@ export function SessionScreen({
           }}
         />
       ) : null}
-      <ActionButton
-        accessibilityHint="Révoque cette session et efface les jetons de cet appareil"
-        onPress={() => void onLogout()}
-        variant="secondary"
-      >
-        Se déconnecter
-      </ActionButton>
+      {profilePage === "overview" ? (
+        <ActionButton
+          accessibilityHint="Révoque cette session et efface les jetons de cet appareil"
+          onPress={() => void onLogout()}
+          variant="secondary"
+        >
+          Se déconnecter
+        </ActionButton>
+      ) : null}
     </ScrollView>
   );
 }
@@ -380,6 +351,18 @@ function ProfileRow({
 
 const styles = StyleSheet.create({
   container: { flexGrow: 1, gap: spacing.md, padding: spacing.md, paddingBottom: spacing.xl },
+  back: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+    alignSelf: "flex-start",
+    minHeight: 44,
+    paddingHorizontal: spacing.sm,
+    borderRadius: 22,
+    backgroundColor: colors.surfaceGlass,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+  },
   title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
   heading: { color: colors.text, fontSize: typography.heading, fontWeight: "700" },
   label: { color: colors.textMuted, fontSize: typography.caption },

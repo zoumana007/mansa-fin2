@@ -61,6 +61,9 @@ void test("savings API uses authenticated bounded vault routes", async () => {
   assert.equal(requests[1]?.init?.method, "POST");
   assert.equal(requests[2]?.url, "https://api.mansa.test/v1/savings/vault-a/fund");
   assert.equal(requests[3]?.url, "https://api.mansa.test/v1/savings/vault-a/withdraw");
+  assert.equal(new Headers(requests[2].init?.headers).get("Idempotency-Key"), "fund-vault-a");
+  assert.equal(new Headers(requests[3].init?.headers).get("Idempotency-Key"), "withdraw-vault-a");
+  assert.equal(new Headers(requests[1].init.headers).has("Idempotency-Key"), false);
   assert.equal(
     requests.every(
       (request) =>

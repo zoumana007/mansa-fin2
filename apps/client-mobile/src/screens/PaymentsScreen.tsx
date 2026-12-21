@@ -1,8 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SharedRequestEntry } from "../api/payment-request-link";
-import { Image, ScrollView, StyleSheet, Text, View, useWindowDimensions, type ImageSourcePropType } from "react-native";
+import {
+  Image,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+  type ImageSourcePropType,
+} from "react-native";
 import { ClientModal } from "../components/ClientModal";
 import { MotionPressable } from "@mansa/mobile-ui";
+import Svg, { Circle, Path, Rect } from "react-native-svg";
 import { ClientMotionFrame } from "../components/ClientMotionFrame";
 import type { ClientRuntime } from "../api/client-session";
 import { getClientCapabilities, type ClientCapabilityDecision } from "../api/capabilities";
@@ -110,7 +119,9 @@ export function PaymentsScreen({
       : defaultInitialView;
   const [view, setView] = useState<PaymentView>(initialView);
   const [reviewedTransfer, setReviewedTransfer] = useState<ClientTransfer | null>(null);
-  const [selectedRecipientHandle, setSelectedRecipientHandle] = useState<string | null>(initialTransferRecipient ?? null);
+  const [selectedRecipientHandle, setSelectedRecipientHandle] = useState<string | null>(
+    initialTransferRecipient ?? null,
+  );
   const [requestedRecipientHandle, setRequestedRecipientHandle] = useState<string | null>(null);
   const [expenseRequestReference, setExpenseRequestReference] = useState<string | null>(null);
   const [expenseReturnThread, setExpenseReturnThread] = useState<ExpenseThread | null>(null);
@@ -160,7 +171,9 @@ export function PaymentsScreen({
   const [decisions, setDecisions] = useState<Record<string, ClientCapabilityDecision>>({});
   const [capabilitiesLoaded, setCapabilitiesLoaded] = useState(false);
   const [quickSheetOpen, setQuickSheetOpen] = useState(false);
-  const [quickMode, setQuickMode] = useState<"Mobile Money" | "Banque" | "Carte" | "international">("international");
+  const [quickMode, setQuickMode] = useState<"Mobile Money" | "Banque" | "Carte" | "international">(
+    "international",
+  );
   const [qrOpen, setQrOpen] = useState(false);
   const consumedQuickSheetRequestKey = useRef(quickSheetRequestKey ?? 0);
   const capabilityKeys = useMemo(
@@ -238,54 +251,65 @@ export function PaymentsScreen({
   const decision = decisions[capabilityKey];
   return (
     <View style={styles.container}>
-      {view === "Aperçu" ? null : <ScrollView
-        accessibilityRole="tablist"
-        contentContainerStyle={styles.switcher}
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.switcherViewport}
-      >
-        {views.map((item) => (
-          <MotionPressable
-            accessibilityLabel={item}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: view === item }}
-            key={item}
-            onPress={() => {
-              if (item !== "Dépenses") onClearExpenseShareSource?.();
-              if (item !== "Demander") {
-                setExpenseReturnThread(null);
-                setExpenseRequestReference(null);
-              }
-              if (
-                expenseGroupReturnConversation !== null &&
-                (item !== "Dépenses" || trackedExpenseReference !== null)
-              ) {
-                setExpenseGroupReference(null);
-                setExpenseGroupReturnConversation(null);
-                setTrackedExpenseReference(null);
-              }
-              setView(item);
-            }}
-            style={[styles.option, view === item ? styles.selected : null]}
-          >
-            <MansaIcon
-              color={view === item ? transferTheme.accent : foundation.textSecondary}
-              name={paymentViewIcons[item]}
-              size={18}
-            />
-            <Text style={[styles.text, view === item ? styles.selectedText : null]}>{item}</Text>
-          </MotionPressable>
-        ))}
-      </ScrollView>}
+      {view === "Aperçu" ? null : (
+        <ScrollView
+          accessibilityRole="tablist"
+          contentContainerStyle={styles.switcher}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.switcherViewport}
+        >
+          {views.map((item) => (
+            <MotionPressable
+              accessibilityLabel={item}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: view === item }}
+              key={item}
+              onPress={() => {
+                if (item !== "Dépenses") onClearExpenseShareSource?.();
+                if (item !== "Demander") {
+                  setExpenseReturnThread(null);
+                  setExpenseRequestReference(null);
+                }
+                if (
+                  expenseGroupReturnConversation !== null &&
+                  (item !== "Dépenses" || trackedExpenseReference !== null)
+                ) {
+                  setExpenseGroupReference(null);
+                  setExpenseGroupReturnConversation(null);
+                  setTrackedExpenseReference(null);
+                }
+                setView(item);
+              }}
+              style={[styles.option, view === item ? styles.selected : null]}
+            >
+              <MansaIcon
+                color={view === item ? transferTheme.accent : foundation.textSecondary}
+                name={paymentViewIcons[item]}
+                size={18}
+              />
+              <Text style={[styles.text, view === item ? styles.selectedText : null]}>{item}</Text>
+            </MotionPressable>
+          ))}
+        </ScrollView>
+      )}
       <ClientMotionFrame kind="detail" route={view}>
         {view === "Aperçu" ? (
-          <TransfersOverview {...runtime}
-            onNew={(mode) => { setQuickMode(mode); setQuickSheetOpen(true); }}
+          <TransfersOverview
+            {...runtime}
+            onNew={(mode) => {
+              setQuickMode(mode);
+              setQuickSheetOpen(true);
+            }}
             onOpen={setView}
-            onConversation={(reference) => { setConversationToReopen(reference); setView("Conversations"); }}
+            onConversation={(reference) => {
+              setConversationToReopen(reference);
+              setView("Conversations");
+            }}
           />
-        ) : runtime.session !== null && runtime.connectionState === "online" && !capabilitiesLoaded ? (
+        ) : runtime.session !== null &&
+          runtime.connectionState === "online" &&
+          !capabilitiesLoaded ? (
           <ContentState message="Vérification de la disponibilité des services…" state="loading" />
         ) : decision !== undefined && (!decision.visible || !decision.allowed) ? (
           <ContentState
@@ -296,7 +320,14 @@ export function PaymentsScreen({
             state="empty"
           />
         ) : view === "Payer" ? (
-          <QrPaymentScreen {...runtime} onRecipient={handle => { setSelectedRecipientHandle(handle); setReviewedTransfer(null); setView("Envoyer"); }} />
+          <QrPaymentScreen
+            {...runtime}
+            onRecipient={(handle) => {
+              setSelectedRecipientHandle(handle);
+              setReviewedTransfer(null);
+              setView("Envoyer");
+            }}
+          />
         ) : view === "Envoyer" ? (
           <MansaTransferScreen
             {...runtime}
@@ -405,12 +436,25 @@ export function PaymentsScreen({
           />
         )}
       </ClientMotionFrame>
-      {qrOpen ? <ClientModal visible presentationStyle="fullScreen" onRequestClose={() => setQrOpen(false)}>
-        <QrPaymentScreen {...runtime} onClose={() => setQrOpen(false)}
-          allowPay={capabilitiesLoaded && decisions[CLIENT_CAPABILITY_KEYS.qrPayments]?.visible === true && decisions[CLIENT_CAPABILITY_KEYS.qrPayments]?.allowed === true}
-          onRecipient={handle => { setQrOpen(false); setSelectedRecipientHandle(handle); setReviewedTransfer(null); setView("Envoyer"); }}
-        />
-      </ClientModal> : null}
+      {qrOpen ? (
+        <ClientModal visible presentationStyle="fullScreen" onRequestClose={() => setQrOpen(false)}>
+          <QrPaymentScreen
+            {...runtime}
+            onClose={() => setQrOpen(false)}
+            allowPay={
+              capabilitiesLoaded &&
+              decisions[CLIENT_CAPABILITY_KEYS.qrPayments]?.visible === true &&
+              decisions[CLIENT_CAPABILITY_KEYS.qrPayments]?.allowed === true
+            }
+            onRecipient={(handle) => {
+              setQrOpen(false);
+              setSelectedRecipientHandle(handle);
+              setReviewedTransfer(null);
+              setView("Envoyer");
+            }}
+          />
+        </ClientModal>
+      ) : null}
       {!quickSheetOpen ? null : (
         <TransferQuickSheet
           {...runtime}
@@ -438,7 +482,13 @@ export function PaymentsScreen({
   );
 }
 
-function TransfersOverview({ session, connectionState, onNew, onOpen, onConversation }: ClientRuntime & {
+function TransfersOverview({
+  session,
+  connectionState,
+  onNew,
+  onOpen,
+  onConversation,
+}: ClientRuntime & {
   onNew: (mode: "Mobile Money" | "Banque" | "Carte" | "international") => void;
   onOpen: (view: PaymentView) => void;
   onConversation: (reference: string) => void;
@@ -454,63 +504,245 @@ function TransfersOverview({ session, connectionState, onNew, onOpen, onConversa
     let active = true;
     setRecent([]);
     if (session !== null && connectionState === "online")
-      void getPaymentConversations(session).then(items => {
-        if (active) setRecent([...items].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 8));
-      }).catch(() => undefined);
-    return () => { active = false; };
+      void getPaymentConversations(session)
+        .then((items) => {
+          if (active)
+            setRecent(
+              [...items].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 8),
+            );
+        })
+        .catch(() => undefined);
+    return () => {
+      active = false;
+    };
   }, [session, connectionState]);
-  return <ScrollView contentContainerStyle={styles.overview} keyboardShouldPersistTaps="handled">
-    <View style={[styles.group, styles.paymentRailCard]}>
-      <Text accessibilityRole="header" style={styles.railTitle}>Nouveau paiement</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.paymentRail}>
-      {([["Mansa", "transfer", "Envoyer"], ["Mobile Money", "services", "Mobile Money"], ["Banque", "finance", "Banque"], ["Carte", "cards", "Carte"], ["Groupe", "profile", "Dépenses"], ["Lien", "share", "Demander"]] as const).map(([label, icon, view]) => <MotionPressable key={label} accessibilityRole="button" onPress={() => view === "Mobile Money" || view === "Banque" || view === "Carte" ? onNew(view) : onOpen(view)} style={styles.shortcut}>
-        <View style={styles.shortcutIcon}><MansaIcon name={icon} color={foundation.textPrimary} size={24} /></View>
-        <Text style={styles.shortcutText}>{label}</Text>
-      </MotionPressable>)}
-      </ScrollView>
-    </View>
-    <View style={styles.bannerViewport} onLayout={event => setBannerWidth(event.nativeEvent.layout.width)}>
-      {bannerWidth > 0 ? <ScrollView ref={bannerScroll} horizontal pagingEnabled showsHorizontalScrollIndicator={false} onMomentumScrollEnd={event => setBannerIndex(Math.round(event.nativeEvent.contentOffset.x / bannerWidth))}>
-        {!dismissedInternational ? <View style={[styles.transferBanner, { width: bannerWidth }]}>
-          <Image accessible={false} source={transferEarth} style={[styles.bannerEarth, { width: bannerWidth, height: 126 }]} resizeMode="stretch" />
-          <MotionPressable accessibilityRole="button" onPress={() => onNew("international")} style={styles.bannerBody}>
-            <Text style={styles.bannerTitle}>Vous envoyez à l’étranger ?</Text>
-            <Text style={styles.bannerCaption}>Explorez les destinations et les moyens de paiement.</Text>
-          </MotionPressable>
-          <MotionPressable accessibilityRole="button" accessibilityLabel="Masquer la bannière internationale" onPress={() => { setDismissedInternational(true); setBannerIndex(0); }} style={styles.bannerClose}><MansaIcon name="close" color={foundation.textPrimary} size={17} /></MotionPressable>
-        </View> : null}
-        <MotionPressable accessibilityRole="button" onPress={() => onOpen("Dépenses")} style={[styles.transferBanner, styles.shareBanner, { width: bannerWidth }]}>
-          <View style={styles.bannerBody}><Text style={styles.bannerTitle}>Partagez une dépense</Text><Text style={styles.bannerCaption}>Répartissez le montant et suivez les remboursements.</Text></View>
-          <MansaIcon name="share" color={transferTheme.accent} size={47} />
+  return (
+    <ScrollView contentContainerStyle={styles.overview} keyboardShouldPersistTaps="handled">
+      <View style={[styles.group, styles.paymentRailCard]}>
+        <Text accessibilityRole="header" style={styles.railTitle}>
+          Nouveau paiement
+        </Text>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.paymentRail}
+        >
+          {(
+            [
+              ["Mansa", "transfer", "Envoyer"],
+              ["Mobile Money", "services", "Mobile Money"],
+              ["Banque", "finance", "Banque"],
+              ["Carte", "cards", "Carte"],
+              ["Groupe", "profile", "Dépenses"],
+              ["Lien", "share", "Demander"],
+            ] as const
+          ).map(([label, icon, view]) => (
+            <MotionPressable
+              key={label}
+              accessibilityRole="button"
+              onPress={() =>
+                view === "Mobile Money" || view === "Banque" || view === "Carte"
+                  ? onNew(view)
+                  : onOpen(view)
+              }
+              style={styles.shortcut}
+            >
+              <View style={styles.shortcutIcon}>
+                <MansaIcon name={icon} color={foundation.textPrimary} size={24} />
+              </View>
+              <Text style={styles.shortcutText}>{label}</Text>
+            </MotionPressable>
+          ))}
+        </ScrollView>
+      </View>
+      <View
+        style={styles.bannerViewport}
+        onLayout={(event) => setBannerWidth(event.nativeEvent.layout.width)}
+      >
+        {bannerWidth > 0 ? (
+          <ScrollView
+            ref={bannerScroll}
+            horizontal
+            pagingEnabled
+            showsHorizontalScrollIndicator={false}
+            onMomentumScrollEnd={(event) =>
+              setBannerIndex(Math.round(event.nativeEvent.contentOffset.x / bannerWidth))
+            }
+          >
+            {!dismissedInternational ? (
+              <View style={[styles.transferBanner, { width: bannerWidth }]}>
+                <Image
+                  accessible={false}
+                  source={transferEarth}
+                  style={[styles.bannerEarth, { width: bannerWidth, height: 126 }]}
+                  resizeMode="stretch"
+                />
+                <MotionPressable
+                  accessibilityRole="button"
+                  onPress={() => onNew("international")}
+                  style={styles.bannerBody}
+                >
+                  <Text style={styles.bannerTitle}>Vous envoyez à l’étranger ?</Text>
+                  <Text style={styles.bannerCaption}>
+                    Explorez les destinations et les moyens de paiement.
+                  </Text>
+                </MotionPressable>
+                <MotionPressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Masquer la bannière internationale"
+                  onPress={() => {
+                    setDismissedInternational(true);
+                    setBannerIndex(0);
+                  }}
+                  style={styles.bannerClose}
+                >
+                  <MansaIcon name="close" color={foundation.textPrimary} size={17} />
+                </MotionPressable>
+              </View>
+            ) : null}
+            <MotionPressable
+              accessibilityRole="button"
+              onPress={() => onOpen("Dépenses")}
+              style={[styles.transferBanner, styles.shareBanner, { width: bannerWidth }]}
+            >
+              <View style={styles.bannerBody}>
+                <Text style={styles.bannerTitle}>Partagez une dépense</Text>
+                <Text style={styles.bannerCaption}>
+                  Répartissez le montant et suivez les remboursements.
+                </Text>
+              </View>
+              <View pointerEvents="none" accessibilityElementsHidden style={styles.shareArt}>
+                <Svg width={76} height={72} viewBox="0 0 76 72">
+                  <Circle cx={38} cy={36} r={32} fill="#222F43" />
+                  <Rect
+                    x={18}
+                    y={14}
+                    width={34}
+                    height={41}
+                    rx={8}
+                    fill="#34445C"
+                    stroke="#7186A2"
+                    transform="rotate(-12 35 35)"
+                  />
+                  <Rect
+                    x={29}
+                    y={21}
+                    width={32}
+                    height={43}
+                    rx={8}
+                    fill="#1C2637"
+                    stroke={transferTheme.accent}
+                    transform="rotate(10 45 42)"
+                  />
+                  <Path
+                    d="M37 33h14 M36 40h16 M36 47h10"
+                    stroke={transferTheme.accent}
+                    strokeWidth={2}
+                    strokeLinecap="round"
+                  />
+                </Svg>
+              </View>
+            </MotionPressable>
+          </ScrollView>
+        ) : null}
+        {!dismissedInternational ? (
+          <View style={styles.bannerDots}>
+            {[0, 1].map((index) => (
+              <MotionPressable
+                key={index}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  index === 0 ? "Bannière internationale" : "Bannière dépenses partagées"
+                }
+                accessibilityState={{ selected: bannerIndex === index }}
+                onPress={() => {
+                  bannerScroll.current?.scrollTo({ x: index * bannerWidth });
+                  setBannerIndex(index);
+                }}
+                style={styles.bannerDotButton}
+              >
+                <View style={[styles.bannerDot, bannerIndex === index && styles.bannerDotActive]} />
+              </MotionPressable>
+            ))}
+          </View>
+        ) : null}
+      </View>
+      <View style={styles.group}>
+        {recent.map((item) => {
+          const name =
+            item.expenseGroup?.name ||
+            item.participants[0]?.user.profile?.firstName ||
+            "Conversation Mansa";
+          const date = new Date(item.updatedAt);
+          return (
+            <MotionPressable
+              key={item.publicReference}
+              accessibilityRole="button"
+              onPress={() => onConversation(item.publicReference)}
+              style={styles.listRow}
+            >
+              <View style={styles.shortcutIcon}>
+                <MansaIcon
+                  name={item.kind === "GROUP" ? "profile" : "message"}
+                  color={foundation.textPrimary}
+                  size={21}
+                />
+              </View>
+              <View style={styles.rowCopy}>
+                <Text style={styles.groupTitle}>{name}</Text>
+                <Text style={styles.text}>
+                  {item.kind === "GROUP" ? "Groupe" : "Discussion privée"}
+                </Text>
+              </View>
+              {Number.isFinite(date.getTime()) ? (
+                <Text style={styles.text}>
+                  {date.toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}
+                </Text>
+              ) : null}
+            </MotionPressable>
+          );
+        })}
+        <MotionPressable
+          accessibilityRole="button"
+          onPress={() => onOpen("Conversations")}
+          style={styles.listRow}
+        >
+          <Text style={[styles.groupTitle, styles.rowCopy]}>Toutes les discussions</Text>
+          <MansaIcon name="chevronRight" color={foundation.textSecondary} size={18} />
         </MotionPressable>
-      </ScrollView> : null}
-      {!dismissedInternational ? <View style={styles.bannerDots}>{[0, 1].map(index => <MotionPressable key={index} accessibilityRole="button" accessibilityLabel={index === 0 ? "Bannière internationale" : "Bannière dépenses partagées"} accessibilityState={{ selected: bannerIndex === index }} onPress={() => {
-        bannerScroll.current?.scrollTo({ x: index * bannerWidth }); setBannerIndex(index);
-      }} style={styles.bannerDotButton}><View style={[styles.bannerDot, bannerIndex === index && styles.bannerDotActive]} /></MotionPressable>)}</View> : null}
-    </View>
-    <View style={styles.group}>
-      {recent.map(item => {
-        const name = item.expenseGroup?.name || item.participants[0]?.user.profile?.firstName || "Conversation Mansa";
-        const date = new Date(item.updatedAt);
-        return <MotionPressable key={item.publicReference} accessibilityRole="button" onPress={() => onConversation(item.publicReference)} style={styles.listRow}>
-          <View style={styles.shortcutIcon}><MansaIcon name={item.kind === "GROUP" ? "profile" : "message"} color={foundation.textPrimary} size={21} /></View>
-          <View style={styles.rowCopy}><Text style={styles.groupTitle}>{name}</Text><Text style={styles.text}>{item.kind === "GROUP" ? "Groupe" : "Discussion privée"}</Text></View>
-          {Number.isFinite(date.getTime()) ? <Text style={styles.text}>{date.toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}</Text> : null}
-        </MotionPressable>;
-      })}
-      <MotionPressable accessibilityRole="button" onPress={() => onOpen("Conversations")} style={styles.listRow}>
-        <Text style={[styles.groupTitle, styles.rowCopy]}>Toutes les discussions</Text><MansaIcon name="chevronRight" color={foundation.textSecondary} size={18} />
-      </MotionPressable>
-      <MotionPressable accessibilityRole="button" onPress={() => onOpen("Bénéficiaires")} style={styles.listRow}>
-        <Text style={[styles.groupTitle, styles.rowCopy]}>Tous les bénéficiaires</Text><MansaIcon name="chevronRight" color={foundation.textSecondary} size={18} />
-      </MotionPressable>
-    </View>
-    <Text accessibilityRole="header" style={styles.groupTitle}>Historique et outils</Text>
-    <View style={styles.group}>{([["Transferts", "Historique des virements"], ["Payer", "Scanner un QR"]] as const).map(([view, label]) =>
-      <MotionPressable key={view} accessibilityRole="button" onPress={() => onOpen(view)} style={styles.listRow}>
-        <MansaIcon name={paymentViewIcons[view]} color={transferTheme.accent} size={20} /><Text style={[styles.groupTitle, styles.rowCopy]}>{label}</Text><MansaIcon name="chevronRight" color={foundation.textSecondary} size={18} />
-      </MotionPressable>)}</View>
-  </ScrollView>;
+        <MotionPressable
+          accessibilityRole="button"
+          onPress={() => onOpen("Bénéficiaires")}
+          style={styles.listRow}
+        >
+          <Text style={[styles.groupTitle, styles.rowCopy]}>Tous les bénéficiaires</Text>
+          <MansaIcon name="chevronRight" color={foundation.textSecondary} size={18} />
+        </MotionPressable>
+      </View>
+      <Text accessibilityRole="header" style={styles.groupTitle}>
+        Historique et outils
+      </Text>
+      <View style={styles.group}>
+        {(
+          [
+            ["Transferts", "Historique des virements"],
+            ["Payer", "Scanner un QR"],
+          ] as const
+        ).map(([view, label]) => (
+          <MotionPressable
+            key={view}
+            accessibilityRole="button"
+            onPress={() => onOpen(view)}
+            style={styles.listRow}
+          >
+            <MansaIcon name={paymentViewIcons[view]} color={transferTheme.accent} size={20} />
+            <Text style={[styles.groupTitle, styles.rowCopy]}>{label}</Text>
+            <MansaIcon name="chevronRight" color={foundation.textSecondary} size={18} />
+          </MotionPressable>
+        ))}
+      </View>
+    </ScrollView>
+  );
 }
 
 const styles = StyleSheet.create({
@@ -518,24 +750,70 @@ const styles = StyleSheet.create({
   paymentRailCard: { paddingVertical: spacing.md },
   paymentRail: { gap: spacing.sm, paddingTop: spacing.sm },
   railTitle: { color: foundation.textSecondary, fontSize: typography.body, fontWeight: "700" },
-  transferBanner: { backgroundColor: "#0D1729", borderRadius: 24, overflow: "hidden", flexDirection: "row", alignItems: "center", minHeight: 124 },
+  transferBanner: {
+    backgroundColor: "#0D1729",
+    borderColor: foundation.border,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 22,
+    overflow: "hidden",
+    flexDirection: "row",
+    alignItems: "center",
+    minHeight: 104,
+  },
   bannerViewport: { alignSelf: "stretch" },
   bannerEarth: { position: "absolute", right: 0, bottom: 0 },
-  shareBanner: { paddingRight: spacing.md, backgroundColor: foundation.surface },
-  bannerBody: { flex: 1, padding: spacing.md, paddingRight: "27%", minHeight: 124, justifyContent: "center" },
+  shareBanner: { backgroundColor: foundation.surface },
+  shareArt: { position: "absolute", right: spacing.sm, alignSelf: "center" },
+  bannerBody: {
+    flex: 1,
+    padding: spacing.sm,
+    paddingLeft: spacing.md,
+    paddingRight: "27%",
+    minHeight: 104,
+    justifyContent: "center",
+  },
   bannerCaption: { color: "#D4DEEC", fontSize: 13, lineHeight: 18 },
-  bannerClose: { width: 36, height: 36, borderRadius: 18, backgroundColor: "rgba(12,18,26,0.65)", justifyContent: "center", alignItems: "center", position: "absolute", right: 7, top: 7 },
+  bannerClose: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: "rgba(12,18,26,0.65)",
+    justifyContent: "center",
+    alignItems: "center",
+    position: "absolute",
+    right: 7,
+    top: 7,
+  },
   bannerDots: { flexDirection: "row", justifyContent: "center" },
   bannerDotButton: { width: 36, height: 34, justifyContent: "center", alignItems: "center" },
   bannerDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: foundation.raisedSurface },
   bannerDotActive: { backgroundColor: transferTheme.accent },
   bannerTitle: { color: foundation.textPrimary, fontSize: 19, fontWeight: "700", marginBottom: 4 },
   shortcut: { minWidth: 75, alignItems: "center", gap: spacing.xs, paddingVertical: spacing.xs },
-  shortcutIcon: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: foundation.raisedSurface },
-  shortcutText: { color: foundation.textPrimary, fontSize: typography.caption, textAlign: "center" },
+  shortcutIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: foundation.raisedSurface,
+  },
+  shortcutText: {
+    color: foundation.textPrimary,
+    fontSize: typography.caption,
+    textAlign: "center",
+  },
   groupTitle: { color: foundation.textPrimary, fontSize: typography.body, fontWeight: "700" },
   group: { backgroundColor: foundation.surface, borderRadius: 18, paddingHorizontal: spacing.md },
-  listRow: { flexDirection: "row", minHeight: 54, paddingVertical: spacing.xs, alignItems: "center", gap: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: foundation.border },
+  listRow: {
+    flexDirection: "row",
+    minHeight: 54,
+    paddingVertical: spacing.xs,
+    alignItems: "center",
+    gap: spacing.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: foundation.border,
+  },
   rowCopy: { flex: 1 },
   container: { backgroundColor: foundation.canvas, flex: 1 },
   switcherViewport: {

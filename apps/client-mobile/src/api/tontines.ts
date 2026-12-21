@@ -414,6 +414,7 @@ async function request<T>(
   body?: unknown,
   fetcher: Fetcher = fetch,
   privateRead = false,
+  idempotencyKey?: string,
 ): Promise<T> {
   if (privateRead) {
     const base = new URL(session.apiBaseUrl);
@@ -439,6 +440,7 @@ async function request<T>(
       : {}),
     headers: {
       authorization: `Bearer ${session.accessToken}`,
+      ...(idempotencyKey === undefined ? {} : { "Idempotency-Key": idempotencyKey }),
       ...(body === undefined ? {} : { "content-type": "application/json" }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -836,6 +838,8 @@ export function initiateClientTontineContribution(
     "POST",
     input,
     fetcher,
+    false,
+    input.idempotencyKey,
   );
 }
 
@@ -850,6 +854,8 @@ export function settleClientTontineContribution(
     "POST",
     {},
     fetcher,
+    false,
+    `tontine-settle:${contributionReference}`,
   );
 }
 

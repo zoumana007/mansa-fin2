@@ -165,7 +165,7 @@ export class ClientCashService {
           cashAgentId: authorization.cashAgentId,
           actorUserId: userId,
           action: "client.cash_withdrawal_authorization.cancel",
-          oldValue: { status: "ACTIVE" },
+          previousValue: { status: "ACTIVE" },
           newValue: { status: "CANCELLED" },
         },
       });

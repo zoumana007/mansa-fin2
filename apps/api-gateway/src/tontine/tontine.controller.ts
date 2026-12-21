@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Header,
+  Headers,
   Param,
   Post,
   Query,
@@ -714,18 +715,27 @@ export class TontineController {
     @Param("contributionReference") contributionReference: string,
     @Body() input: InitiateTontineContributionDto,
     @Req() request: AuthenticatedRequest,
+    @Headers("idempotency-key") key?: string,
   ) {
-    return this.tontines.initiateContribution(
+    return this.tontines.initiateContributionIdempotent(
       request.authentication.userId,
       contributionReference,
       input,
+      key,
     );
   }
   @Post("contributions/:contributionReference/settle") settleContribution(
     @Param("contributionReference") contributionReference: string,
     @Req() request: AuthenticatedRequest,
+    @Headers("idempotency-key") key?: string,
+    @Body() body?: unknown,
   ) {
-    return this.tontines.settleContribution(request.authentication.userId, contributionReference);
+    return this.tontines.settleContributionIdempotent(
+      request.authentication.userId,
+      contributionReference,
+      key,
+      body,
+    );
   }
   @Post(":publicReference/membership/exit-requests") requestExit(
     @Param("publicReference") publicReference: string,
