@@ -26,7 +26,7 @@ export default defineConfig(
       globals: globals.node,
       parserOptions: {
         projectService: {
-          allowDefaultProject: ["apps/api-gateway/scripts/copy-pilot-pdf-assets.mjs"],
+          allowDefaultProject: ["index.js", "apps/api-gateway/scripts/copy-pilot-pdf-assets.mjs"],
         },
         tsconfigRootDir: import.meta.dirname,
       },

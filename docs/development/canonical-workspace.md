@@ -46,9 +46,45 @@ Le lanceur refuse une autre copie, puis démarre Expo dans apps/client-mobile su
 localhost:8081 (deux workers), attend sa disponibilité puis ouvre le client iOS
 installé com.mansa.client, pas Expo Go. Un simulateur doit être démarré et le
 client natif installé. Un push GitHub ne recharge pas le simulateur.
+Le CLI Expo est appelé directement avec Node, sans seconde initialisation pnpm.
+Le délai de démarrage à froid est borné à deux minutes ; il ne valide pas à lui
+seul le chargement du bundle, qui doit être contrôlé dans le simulateur.
+Le client natif déjà installé demandait /index.bundle et recevait une 404 depuis
+la racine du monorepo. index.js importe uniquement apps/client-mobile/index.ts.
+metro.config.mjs ajoute cette racine aux dossiers surveillés pour que HTTP et
+HMR résolvent la même entrée. Les réécritures Expo sont conservées sans alias
+HTTP divergent ; .kilo et .git sont exclus de la collecte. Aucun compte n'est
+réinitialisé et aucune seconde application n'est créée. Le point d'entrée et
+la surveillance sont testés dans client-native-entry.test.mjs.
 Le client natif installé doit aussi être compatible avec les dépendances natives
 du projet ; si nécessaire, reconstruire le client depuis ce même dossier, sans
 effacer les comptes ou données du simulateur.
+
+Le diagnostic du 21 décembre a confirmé un deuxième blocage : le journal natif
+signale React Native 0.72.6 dans l'application installée, contre 0.86.0 dans le
+bundle du dépôt. Une réponse HTTP 200 de Metro ne corrige pas cette incompatibilité.
+Le rendu ne peut donc pas être déclaré vérifié avant reconstruction et installation
+du client natif compatible. Xcode local 16.4 satisfait le minimum 16.1 déclaré
+par les scripts React Native installés. CocoaPods est réaligné depuis le dossier
+de référence ; aucune désinstallation ni remise à zéro des données n'est utilisée.
+`pod install --no-repo-update` est terminé avec 103 pods. Le diff du verrou
+ne change aucune version : seules les empreintes des podspecs ExpoModulesCore et
+hermes-engine sont réalignées. Podfile.lock et Pods/Manifest.lock sont identiques.
+
+Contrôles de reprise : 12 tests ciblés (entrée native, lanceur et politiques API),
+5 tests de structure/dépendances, TypeScript outils et ESLint des fichiers de
+lancement réussis. Ces contrôles ne constituent pas une validation visuelle de
+tous les parcours ni une preuve de connexion des API métier.
+
+La reconstruction iOS est bloquée avant installation : ExpoModulesJSI 57.0.4
+déclare `swift-tools-version: 6.2` dans apple/Package.swift. Xcode 16.4 fournit
+Swift 6.1.2 et sa résolution SwiftPM échoue avec « using Swift tools version
+6.2.0 but the installed version is 6.1.0 ». Le minimum Xcode déclaré par React
+Native seul ne couvre donc pas toutes les dépendances Expo. Le journal de la
+reprise incrémentale est `/private/tmp/mansa-canonical-build.log` (non versionné).
+Il faut une chaîne Xcode/Swift compatible avant de reconstruire, installer le
+même bundle et vérifier le rendu ; aucune dépendance n'a été rétrogradée et
+aucun contournement du prérequis Swift n'a été introduit.
 
 ## Périmètre
 

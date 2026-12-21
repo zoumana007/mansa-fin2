@@ -2432,14 +2432,14 @@ SPEC CHECKSUMS:
   ExpoKeepAwake: c26f14275017370cc8a4b7b43a0e23361f2053a5
   ExpoLocalAuthentication: 58fadf98e9caeae82455d15e4bffc94691585c83
   ExpoLogBox: 6bb73c341aca22e699bd4da6cc61afc844e1a648
-  ExpoModulesCore: b8a39dae93f02fdc9049a99e7c95ed81b321287c
+  ExpoModulesCore: 70ccc6eb70460761b210b729ab284fb182529937
   ExpoModulesJSI: b20fefa4cdd9097e7e6b715466d1900b8c5d4711
   ExpoModulesWorklets: 6b240031daa3de4df791588fc78236637ff602f6
   ExpoScreenCapture: d470754d16518003cc37e3a2e0c4e78d5bb76b58
   ExpoSecureStore: 94793113049a2d7478dfe1a13aa15081e9f61755
   ExpoSharing: f958c26d3ef378dbe5601327cffdce6b7cc37473
   FBLazyVector: b3e7ad108f0d882e30445c5527d774e3fd432f3d
-  hermes-engine: c9481be52b1b3b3d86afe806aed1f5e990de2b22
+  hermes-engine: 27067ab86a36dce237c1c2cababa1eced5402bd4
   MapLibreReactNative: d399faaaf7a81de0c552fae5cb1b89a8b55a8591
   RCTDeprecation: 2a74a2c57675e64419bd89078efde81f7c1de90b
   RCTRequired: 30451112e6fef4e6f31b4e7eee0845156e35e4b0

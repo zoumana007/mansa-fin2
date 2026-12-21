@@ -15,14 +15,22 @@ export function canonicalClientLaunch(root, canonical = join(homedir(), "Documen
   return {
     root: actual,
     cwd: join(actual, "apps", "client-mobile"),
-    command: "pnpm",
-    args: ["exec", "expo", "start", "--localhost", "--port", "8081", "--max-workers", "2"],
+    command: process.execPath,
+    args: [
+      join(actual, "apps", "client-mobile", "node_modules", "expo", "bin", "cli"),
+      "start",
+      "--localhost",
+      "--port",
+      "8081",
+      "--max-workers",
+      "2",
+    ],
     iosBundleIdentifier: "com.mansa.client",
   };
 }
 
 /** @param {typeof fetch} [fetcher] @param {number} [timeoutMs] @param {(ms: number) => Promise<void>} [sleep] */
-export async function waitForMetro(fetcher = fetch, timeoutMs = 30_000, sleep = delay) {
+export async function waitForMetro(fetcher = fetch, timeoutMs = 120_000, sleep = delay) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {

@@ -14,10 +14,9 @@ void test("the launcher binds Expo to the explicitly selected canonical reposito
   const launch = canonicalClientLaunch(root, root);
   assert.equal(launch.root, realpathSync(root));
   assert.equal(launch.cwd, fileURLToPath(new URL("../apps/client-mobile", import.meta.url)));
-  assert.equal(launch.command, "pnpm");
+  assert.equal(launch.command, process.execPath);
   assert.deepEqual(launch.args, [
-    "exec",
-    "expo",
+    fileURLToPath(new URL("../apps/client-mobile/node_modules/expo/bin/cli", import.meta.url)),
     "start",
     "--localhost",
     "--port",
