@@ -43,7 +43,9 @@ pnpm client:ios
 ```
 
 Le lanceur refuse une autre copie, puis démarre Expo dans apps/client-mobile sur
-localhost:8081 avec ouverture iOS. Un push GitHub ne recharge pas le simulateur.
+localhost:8081 (deux workers), attend sa disponibilité puis ouvre le client iOS
+installé com.mansa.client, pas Expo Go. Un simulateur doit être démarré et le
+client natif installé. Un push GitHub ne recharge pas le simulateur.
 Le client natif installé doit aussi être compatible avec les dépendances natives
 du projet ; si nécessaire, reconstruire le client depuis ce même dossier, sans
 effacer les comptes ou données du simulateur.
