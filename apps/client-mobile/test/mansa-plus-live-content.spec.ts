@@ -16,6 +16,7 @@ import {
 } from "../src/api/mansa-plus";
 import { isMansaPlusRuntimeSectionCollection } from "../../api-gateway/src/mansa-plus/mansa-plus-runtime";
 import { mansaPlusPalette } from "../src/theme/mansa-plus-palette";
+import { canonicalMansaClientVisualDirection } from "../src/theme/canonical-visual-direction";
 
 const now = Date.parse("2027-01-01T00:00:00Z");
 const publicEvent: PublicEventSummary = {
@@ -204,10 +205,33 @@ void test("event catalogue derives categories from public active metadata, exclu
   assert.equal(filterPublicEvents(events, "", "CONCERT").length, 0);
 });
 
-void test("the new event visual direction supplies neutral and distinct light/dark palettes", () => {
+function luminance(hex: string): number {
+  const channels = [1, 3, 5].map((offset) => {
+    const channel = Number.parseInt(hex.slice(offset, offset + 2), 16) / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * (channels[0] ?? 0) + 0.7152 * (channels[1] ?? 0) + 0.0722 * (channels[2] ?? 0);
+}
+
+function contrast(first: string, second: string): number {
+  const a = luminance(first);
+  const b = luminance(second);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+void test("event surfaces stay neutral while the canonical Mansa+ accent remains accessible", () => {
   for (const palette of Object.values(mansaPlusPalette)) {
-    for (const value of Object.values(palette)) assert.match(value, /^#([0-9A-F]{2})\1\1$/i);
+    const { accent, ...surfaces } = palette;
+    for (const value of Object.values(surfaces)) assert.match(value, /^#([0-9A-F]{2})\1\1$/i);
+    for (const surface of [palette.background, palette.surface, palette.selected]) {
+      assert.ok(contrast(accent, surface) >= 4.5);
+    }
     assert.notEqual(palette.text, palette.background);
   }
+  assert.equal(
+    mansaPlusPalette.dark.accent,
+    canonicalMansaClientVisualDirection.spaces.plus.accent,
+  );
+  assert.notEqual(mansaPlusPalette.light.accent, mansaPlusPalette.dark.accent);
   assert.notEqual(mansaPlusPalette.dark.background, mansaPlusPalette.light.background);
 });

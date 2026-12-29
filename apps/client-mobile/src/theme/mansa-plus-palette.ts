@@ -1,4 +1,7 @@
-/** Neutral surfaces for approved new Mansa+ journeys; existing global chrome is unchanged. */
+import { canonicalMansaClientVisualDirection } from "./canonical-visual-direction";
+
+/** Neutral surfaces, with the existing Mansa+ identity reserved for small interactive accents. */
+const plusAccent = canonicalMansaClientVisualDirection.spaces.plus.accent;
 export const mansaPlusPalette = {
   light: {
     background: "#FFFFFF",
@@ -6,8 +9,10 @@ export const mansaPlusPalette = {
     border: "#D8D8D8",
     text: "#111111",
     secondary: "#565656",
-    selected: "#171717",
-    onSelected: "#FFFFFF",
+    selected: "#F4F4F4",
+    onSelected: "#111111",
+    // The canonical lavender is too pale against white; use a deeper hue for contrast.
+    accent: "#6846A4",
   },
   dark: {
     background: "#090909",
@@ -15,7 +20,8 @@ export const mansaPlusPalette = {
     border: "#393939",
     text: "#F5F5F5",
     secondary: "#B3B3B3",
-    selected: "#F5F5F5",
-    onSelected: "#111111",
+    selected: "#1C1C1C",
+    onSelected: "#F5F5F5",
+    accent: plusAccent,
   },
 } as const;

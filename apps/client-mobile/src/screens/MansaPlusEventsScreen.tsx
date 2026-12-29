@@ -141,7 +141,7 @@ export function MansaPlusEventsScreen({
                     onPress={() => {
                       selectTab(key);
                     }}
-                    style={[styles.tab, tab === key && { borderBottomColor: palette.text }]}
+                    style={[styles.tab, tab === key && { borderBottomColor: palette.accent }]}
                   >
                     <Text style={[styles.label, tab === key ? ink : muted]}>{title}</Text>
                   </MotionPressable>
@@ -149,7 +149,7 @@ export function MansaPlusEventsScreen({
               </View>
               {tab === "tickets" ? (
                 <View style={[styles.info, card]}>
-                  <MansaIcon name="ticket" size={32} color={palette.text} />
+                  <MansaIcon name="ticket" size={32} color={palette.accent} />
                   <Text style={[styles.label, ink]}>Mes billets</Text>
                   <Text style={[styles.body, muted]}>
                     Le service de récupération des billets n’est pas encore raccordé. Aucun billet
@@ -189,12 +189,12 @@ export function MansaPlusEventsScreen({
                             style={[
                               styles.chip,
                               {
-                                borderColor: palette.border,
+                                borderColor: active ? palette.accent : palette.border,
                                 backgroundColor: active ? palette.selected : palette.background,
                               },
                             ]}
                           >
-                            <Text style={{ color: active ? palette.onSelected : palette.text }}>
+                            <Text style={{ color: active ? palette.accent : palette.text }}>
                               {next === null ? "Tout" : EVENT_CATEGORY_LABELS[next]}
                             </Text>
                           </MotionPressable>
