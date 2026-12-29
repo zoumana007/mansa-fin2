@@ -9,18 +9,12 @@ import Svg, {
   Rect,
   Stop,
 } from "react-native-svg";
-import {
-  homeAppearancePresets,
-  homePhotoFrame,
-  type HomeAppearance,
-} from "../theme/home-appearance";
+import { homePhotoFrame, type HomeAppearance } from "../theme/home-appearance";
 
 export function HomeAppearanceBackdrop({ appearance }: { appearance: HomeAppearance }) {
   const [size, setSize] = useState({ width: 0, height: 0 });
   if (appearance.kind === "obsidian") return null;
   const photo = appearance.kind === "photo" ? appearance : null;
-  const tint =
-    appearance.kind === "photo" ? "#322419" : homeAppearancePresets[appearance.kind].backdrop;
   const frame = photo === null ? null : homePhotoFrame(photo);
   const cinematic = photo?.treatment === "cinematic";
   return (
@@ -45,7 +39,7 @@ export function HomeAppearanceBackdrop({ appearance }: { appearance: HomeAppeara
           <LinearGradient id="homePhotoFade" x1="0" y1="0" x2="0" y2="100%">
             <Stop
               offset="0"
-              stopColor={photo === null || cinematic ? tint : "#08090B"}
+              stopColor={photo === null || cinematic ? "#322419" : "#08090B"}
               stopOpacity={photo === null ? 1 : 0.78}
             />
             <Stop offset="0.56" stopColor="#08090B" stopOpacity={photo === null ? 0.72 : 0.73} />
@@ -53,7 +47,7 @@ export function HomeAppearanceBackdrop({ appearance }: { appearance: HomeAppeara
           </LinearGradient>
         </Defs>
         {photo === null || frame === null ? (
-          <Rect width="100%" height="100%" fill={tint} />
+          <Rect width="100%" height="100%" fill="#322419" />
         ) : (
           <SvgImage
             transform={[
