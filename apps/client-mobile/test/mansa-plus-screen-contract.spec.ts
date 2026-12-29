@@ -25,21 +25,25 @@ void test("Mansa+ uses skeletons rather than a blocking spinner", async () => {
   assert.doesNotMatch(source, /ActivityIndicator/);
 });
 
-void test("the showcase separates published cards from non-actionable examples", async () => {
+void test("the showcase renders only published marketplace sections, without synthetic examples", async () => {
   const source = await readFile(screenUrl, "utf8");
-  assert.match(source, /showcaseItems\.length/);
-  assert.match(source, /REWARD_OFFER_CARD/);
-  assert.match(source, /Ces exemples ne sont pas disponibles à l’achat/);
-  const exampleRender = source.slice(
-    source.indexOf("showcaseExamples.map"),
-    source.indexOf('label="EXEMPLE FICTIF"') + 23,
-  );
-  assert.match(exampleRender, /EXEMPLE FICTIF/);
-  assert.doesNotMatch(exampleRender, /onPress=/);
+  assert.match(source, /marketplace\.length/);
+  assert.doesNotMatch(source, /showcaseExamples|EXEMPLE FICTIF|spotlight\.map/);
   assert.match(source, /stopColor=\{colors\.accent\}/);
+  const order = [
+    "discovery.map(renderSection)",
+    "editorial.map(renderSection)",
+    "marketplace.length",
+    "rest.map(renderSection)",
+  ].map((marker) => source.indexOf(marker));
+  assert.ok(
+    order.every(
+      (position, index) => position >= 0 && (index === 0 || position > (order[index - 1] ?? -1)),
+    ),
+  );
 });
 
-void test("Mansa+ keeps campaigns and genuine activity between products and the published catalogue", async () => {
+void test("Mansa+ keeps genuine activity after the published catalogue", async () => {
   const source = await readFile(screenUrl, "utf8");
   const landing = source.slice(
     source.indexOf("function PlusLanding"),
@@ -48,13 +52,14 @@ void test("Mansa+ keeps campaigns and genuine activity between products and the 
   const positions = [
     "{banners}",
     ">Produits<",
+    "{afterProducts}",
     "{campaigns}",
     ">Transactions<",
-    "{afterProducts}",
   ].map((marker) => landing.replace(/\s+</g, "<").replace(/>\s+/g, ">").indexOf(marker));
   assert.ok(
     positions.every(
-      (position, index) => position >= 0 && (index === 0 || position > positions[index - 1]!),
+      (position, index) =>
+        position >= 0 && (index === 0 || position > (positions[index - 1] ?? -1)),
     ),
   );
   assert.match(landing, /membership\?\.history/);

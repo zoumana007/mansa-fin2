@@ -1,3 +1,4 @@
+import { isPublicEventSummary, type PublicEventSummary } from "./public-event-summary.js";
 export const MANSA_PLUS_COMPONENT_TYPES = [
   "LOYALTY_HERO",
   "PRIMARY_ACTION_ROW",
@@ -82,6 +83,7 @@ export interface MansaPlusRuntimeItem {
   iconKey?: MansaPlusIconKey;
   availability?: MansaPlusAvailability;
   bannerKind?: "PROMOTION" | "NOTICE";
+  publicEvent?: PublicEventSummary;
 }
 
 export interface MansaPlusRuntimeSection {
@@ -100,6 +102,22 @@ const iconKeys = new Set<string>(MANSA_PLUS_ICON_KEYS);
 const availabilityValues = new Set<string>(MANSA_PLUS_AVAILABILITY);
 const componentTypes = new Set<string>(MANSA_PLUS_COMPONENT_TYPES);
 
+// New event records have a closed public contract; legacy non-event items remain compatible.
+const publicEventItemFields = new Set([
+  "id",
+  "title",
+  "subtitle",
+  "imageUrl",
+  "badge",
+  "destination",
+  "pointsLabel",
+  "priceLabel",
+  "iconKey",
+  "availability",
+  "bannerKind",
+  "publicEvent",
+]);
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -109,6 +127,10 @@ function isItem(value: unknown): value is MansaPlusRuntimeItem {
     return false;
   return (
     (value.subtitle === undefined || typeof value.subtitle === "string") &&
+    (value.publicEvent === undefined ||
+      (value.destination === "EVENTS" &&
+        Object.keys(value).every((key) => publicEventItemFields.has(key)) &&
+        isPublicEventSummary(value.publicEvent))) &&
     (value.imageUrl === undefined ||
       (typeof value.imageUrl === "string" &&
         value.imageUrl.length <= 512 &&

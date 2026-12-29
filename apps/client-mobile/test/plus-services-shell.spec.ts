@@ -24,7 +24,7 @@ void test("Mansa+ keeps its data-driven glass shell without fabricated offers", 
   assert.match(source, /clientSpaceThemes\.plus/);
   assert.match(source, /GlassPanel accentColor=\{plusTheme\.accent\}/);
   assert.match(source, /Aucun point, avantage, partenaire ou offre n’est simulé/);
-  assert.match(source, /data\?\.snapshot\?\.sections/);
+  assert.match(source, /activePlusSections\(data\)/);
 });
 
 void test("Services keeps its Control-published catalogue and truthful unavailable states", async () => {

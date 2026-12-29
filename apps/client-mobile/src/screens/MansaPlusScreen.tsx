@@ -35,7 +35,8 @@ import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { MansaIcon, type MansaIconName } from "../components/MansaIcon";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
-import { bannerPage, selectMansaPlusBanners } from "../utils/mansa-plus-banners";
+import { bannerPage } from "../utils/mansa-plus-banners";
+import { activePlusSections, composePlusHome } from "../utils/mansa-plus-live-content";
 import { mansaPlusLabels } from "../utils/mansa-plus-labels";
 import {
   bannerPreferencesKey,
@@ -86,65 +87,27 @@ const products: readonly {
   { title: "Assurance voyage", icon: "shield", destination: "TRAVEL_INSURANCE" },
 ];
 
-const spotlight = [
-  {
-    destination: "TRAVEL",
-    kicker: "L’ESCAPADE",
-    title: "Changer d’air",
-    description: "Voyages et séjours",
-  },
-  {
-    destination: "EXPERIENCES",
-    kicker: "LES DÉCOUVERTES",
-    title: "Sortir de l’ordinaire",
-    description: "Expériences et événements",
-  },
-  {
-    destination: "GIFT_CARDS",
-    kicker: "LE PETIT GESTE",
-    title: "Offrir autrement",
-    description: "Cartes cadeaux",
-  },
-] as const;
-
-const showcaseExamples = [
-  {
-    destination: "TRAVEL",
-    title: "Maison Naya",
-    description: "Exemple d’une offre de séjour proposée par un partenaire.",
-  },
-  {
-    destination: "GIFT_CARDS",
-    title: "Atelier Kora",
-    description: "Exemple d’une carte cadeau proposée par une boutique partenaire.",
-  },
-] as const;
-
-const showcaseTypes = new Set(["PARTNER_GRID", "PARTNER_HORIZONTAL_RAIL", "REWARD_OFFER_CARD"]);
-
 function ShowcaseCard({
   title,
   description,
   label,
-  destination,
   imageUrl,
   onPress,
 }: {
   title: string;
   description?: string | undefined;
   label?: string | undefined;
-  destination?: MansaPlusDestination | undefined;
   imageUrl?: string | undefined;
   onPress?: (() => void) | undefined;
 }) {
   const content = (
     <>
-      <PlusEditorialImage destination={destination ?? "PARTNERS"} imageUrl={imageUrl} />
+      <PlusEditorialImage imageUrl={imageUrl} />
       <View style={styles.showcaseCopy}>
         {label ? <Text style={styles.editorialKicker}>{label}</Text> : null}
         <View style={styles.showcaseTitleRow}>
           <Text style={styles.showcaseTitle}>{title}</Text>
-          {onPress ? <MansaIcon name="chevronRight" size={18} color={colors.accent} /> : null}
+          {onPress ? <MansaIcon name="chevronRight" size={18} color={colors.textMuted} /> : null}
         </View>
         {description ? <Text style={styles.body}>{description}</Text> : null}
       </View>
@@ -205,23 +168,17 @@ function PlusLanding({
   const history = [...(membership?.history ?? [])].sort((a, b) =>
     b.createdAt.localeCompare(a.createdAt),
   );
-  const controls = productsSection?.items ?? [];
-  const productEntries = productsSection
-    ? controls.map((item) => ({
-        key: item.id,
-        title: item.title,
-        icon:
-          products.find((product) => product.destination === item.destination)?.icon ??
-          (item.iconKey ? iconForKey[item.iconKey] : "services"),
-        press: () =>
-          item.destination && isActionable(item) ? onNavigate(item.destination) : onOpenItem(item),
-      }))
-    : products.map((product) => ({
-        key: product.destination,
-        title: product.title,
-        icon: product.icon,
-        press: () => onNavigate(product.destination),
-      }));
+  const productEntries = (productsSection?.items ?? []).map((item) => ({
+    key: item.id,
+    title: item.title,
+    icon:
+      products.find((product) => product.destination === item.destination)?.icon ??
+      (item.iconKey ? iconForKey[item.iconKey] : "services"),
+    press: () => {
+      if (item.destination && isActionable(item)) onNavigate(item.destination);
+      else onOpenItem(item);
+    },
+  }));
 
   const jumpToProducts = (showAll: boolean) => {
     if (showAll) setExpanded(true);
@@ -264,7 +221,9 @@ function PlusLanding({
         ) : null}
         <MotionPressable
           accessibilityRole="button"
-          onPress={() => onNavigate("POINTS")}
+          onPress={() => {
+            onNavigate("POINTS");
+          }}
           style={styles.landingPill}
         >
           <Text style={styles.pointsLink}>Mes points ›</Text>
@@ -272,10 +231,34 @@ function PlusLanding({
         <View style={styles.landingActions}>
           {(
             [
-              ["Gagner", "plus", () => onNavigate("POINTS")],
-              ["Utiliser", "transfer", () => onNavigate("PARTNERS")],
-              ["Avantages", "sparkle", () => jumpToProducts(false)],
-              ["Plus", "more", () => jumpToProducts(true)],
+              [
+                "Gagner",
+                "plus",
+                () => {
+                  onNavigate("POINTS");
+                },
+              ],
+              [
+                "Utiliser",
+                "transfer",
+                () => {
+                  onNavigate("PARTNERS");
+                },
+              ],
+              [
+                "Avantages",
+                "sparkle",
+                () => {
+                  jumpToProducts(false);
+                },
+              ],
+              [
+                "Plus",
+                "more",
+                () => {
+                  jumpToProducts(true);
+                },
+              ],
             ] as const
           ).map(([label, icon, press]) => (
             <MotionPressable
@@ -296,7 +279,7 @@ function PlusLanding({
       {banners}
       {productEntries.length ? (
         <View
-          style={styles.landingPanel}
+          style={styles.productPanel}
           onLayout={(event) => {
             productOffset.current = event.nativeEvent.layout.y;
           }}
@@ -324,7 +307,9 @@ function PlusLanding({
             <MotionPressable
               accessibilityRole="button"
               accessibilityState={{ expanded }}
-              onPress={() => setExpanded((value) => !value)}
+              onPress={() => {
+                setExpanded((value) => !value);
+              }}
               style={styles.showMore}
             >
               <Text style={styles.landingButtonText}>
@@ -334,6 +319,7 @@ function PlusLanding({
           ) : null}
         </View>
       ) : null}
+      {afterProducts}
       {campaigns}
       {membership ? (
         <View style={styles.landingPanel}>
@@ -364,7 +350,9 @@ function PlusLanding({
               accessibilityRole="button"
               accessibilityState={{ expanded: allHistory }}
               style={styles.showMore}
-              onPress={() => setAllHistory((value) => !value)}
+              onPress={() => {
+                setAllHistory((value) => !value);
+              }}
             >
               <Text style={styles.landingButtonText}>
                 {allHistory ? "Afficher moins" : "Tout afficher"}
@@ -373,7 +361,6 @@ function PlusLanding({
           ) : null}
         </View>
       ) : null}
-      {afterProducts}
     </ScrollView>
   );
 }
@@ -418,7 +405,15 @@ function availabilityDescription(availability: MansaPlusAvailability | undefined
   }
 }
 
-function MansaPlusItemSheet({ item, onClose }: { item: MansaPlusItem; onClose: () => void }) {
+function MansaPlusItemSheet({
+  item,
+  onClose,
+  onNavigate,
+}: {
+  item: MansaPlusItem;
+  onClose: () => void;
+  onNavigate: (destination: MansaPlusDestination) => void;
+}) {
   const { dragY, panHandlers } = useClientSheetDrag(onClose);
   const availability =
     item.availability === undefined
@@ -470,6 +465,19 @@ function MansaPlusItemSheet({ item, onClose }: { item: MansaPlusItem; onClose: (
           <Text style={styles.sheetCaption}>
             Les conditions et l’éligibilité sont vérifiées côté serveur avant toute action.
           </Text>
+          {item.destination && isActionable(item) ? (
+            <ActionButton
+              accessibilityHint="Ouvre le parcours partenaire"
+              onPress={() => {
+                if (item.destination) {
+                  onClose();
+                  onNavigate(item.destination);
+                }
+              }}
+            >
+              Voir les détails
+            </ActionButton>
+          ) : null}
           <ActionButton accessibilityHint="Ferme cette fiche" onPress={onClose} variant="secondary">
             Retour à Mansa+
           </ActionButton>
@@ -885,11 +893,7 @@ function MansaPlusJourney({ onNavigate, ...runtime }: MansaPlusProps) {
     };
   }, [refreshKey, runtime.connectionState, runtime.session]);
 
-  const sections = useMemo(
-    () =>
-      [...(data?.snapshot?.sections ?? [])].sort((left, right) => left.position - right.position),
-    [data?.snapshot?.sections],
-  );
+  const sections = activePlusSections(data);
   const hasPromotions = sections.some(
     (section) =>
       section.componentType === "SMART_BANNER_CAROUSEL" &&
@@ -932,10 +936,16 @@ function MansaPlusJourney({ onNavigate, ...runtime }: MansaPlusProps) {
         </ActionButton>
       </View>
     );
-  const visibleSections = sections.flatMap((section) => {
-    const visible = selectMansaPlusBanners(section, hidePromotions);
-    return visible ? [visible] : [];
-  });
+  const {
+    productSection,
+    heroSection,
+    banners,
+    discovery,
+    editorial,
+    marketplace,
+    campaigns,
+    rest,
+  } = composePlusHome(sections, hidePromotions);
   const renderSection = (section: MansaPlusSection) => (
     <MansaPlusSectionRenderer
       key={section.sectionId}
@@ -944,30 +954,23 @@ function MansaPlusJourney({ onNavigate, ...runtime }: MansaPlusProps) {
       section={section}
     />
   );
-  const productSection = visibleSections.find(
-    (section) => section.componentType === "MINI_PRODUCT_GRID",
+  const renderShowcase = (item: MansaPlusItem) => (
+    <ShowcaseCard
+      key={item.id}
+      title={item.title}
+      description={item.subtitle}
+      label={
+        item.priceLabel ??
+        item.pointsLabel ??
+        item.badge ??
+        availabilityLabel[item.availability ?? "AVAILABLE"]
+      }
+      imageUrl={item.imageUrl}
+      onPress={() => {
+        setSelectedItem(item);
+      }}
+    />
   );
-  const heroSection = visibleSections.find((section) => section.componentType === "LOYALTY_HERO");
-  const publishedBanners = visibleSections.filter(
-    (section) => section.componentType === "SMART_BANNER_CAROUSEL" && section.items.length > 0,
-  );
-  const campaigns = visibleSections.filter(
-    (section) => section.componentType === "CAMPAIGN_PROGRESS_CARD",
-  );
-  const rest = visibleSections.filter(
-    (section) =>
-      section !== productSection &&
-      section !== heroSection &&
-      !publishedBanners.includes(section) &&
-      !campaigns.includes(section),
-  );
-  const showcaseItems = [
-    ...new Map(
-      rest
-        .filter((section) => showcaseTypes.has(section.componentType))
-        .flatMap((section) => section.items.map((item) => [item.id, item] as const)),
-    ).values(),
-  ];
   return (
     <>
       <PlusLanding
@@ -976,74 +979,51 @@ function MansaPlusJourney({ onNavigate, ...runtime }: MansaPlusProps) {
         productsSection={productSection}
         onOpenItem={setSelectedItem}
         onNavigate={onNavigate}
-        banners={
-          publishedBanners.length > 0 ? (
-            publishedBanners.map(renderSection)
-          ) : (
-            <MansaPlusBannerRail
-              items={spotlight.map((product) => ({
-                id: product.destination,
-                element: (
-                  <MotionPressable
-                    accessibilityRole="button"
-                    onPress={() => onNavigate(product.destination)}
-                    style={styles.editorialBanner}
-                  >
-                    <View style={styles.editorialCopy}>
-                      <Text style={styles.editorialKicker}>{product.kicker}</Text>
-                      <Text style={styles.editorialTitle}>{product.title}</Text>
-                      <Text style={styles.historyDetail}>{product.description}</Text>
-                    </View>
-                    <View style={styles.editorialArt}>
-                      <PlusEditorialImage destination={product.destination} compact />
-                    </View>
-                  </MotionPressable>
-                ),
-              }))}
-            />
-          )
-        }
+        banners={banners.map(renderSection)}
         campaigns={campaigns.map(renderSection)}
         afterProducts={
           <>
-            <View style={styles.section}>
-              <Text style={styles.editorialKicker}>LA VITRINE MANSA+</Text>
-              <Text accessibilityRole="header" style={styles.sectionTitle}>
-                Offres et marques
-              </Text>
-              {showcaseItems.length ? (
-                showcaseItems.map((item) => (
-                  <ShowcaseCard
-                    key={item.id}
-                    title={item.title}
-                    description={item.subtitle}
-                    label={
-                      item.priceLabel ??
-                      item.pointsLabel ??
-                      item.badge ??
-                      availabilityLabel[item.availability ?? "AVAILABLE"]
-                    }
-                    destination={item.destination}
-                    imageUrl={item.imageUrl}
-                    onPress={() => {
-                      if (item.destination && isActionable(item)) onNavigate(item.destination);
-                      else setSelectedItem(item);
-                    }}
-                  />
-                ))
-              ) : (
-                <>
-                  <Text style={styles.body}>
-                    Aperçu de la vitrine. Ces exemples ne sont pas disponibles à l’achat.
+            {discovery.map(renderSection)}
+            {editorial.map(renderSection)}
+            {marketplace.length ? (
+              <View style={styles.section}>
+                <View style={styles.showcaseTitleRow}>
+                  <Text accessibilityRole="header" style={styles.sectionTitle}>
+                    Offres et marques
                   </Text>
-                  {showcaseExamples.map((example) => (
-                    <ShowcaseCard key={example.title} {...example} label="EXEMPLE FICTIF" />
-                  ))}
-                </>
-              )}
-            </View>
-            {rest.filter((section) => !showcaseTypes.has(section.componentType)).map(renderSection)}
-            {data?.state !== "READY" ? (
+                  <MotionPressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      onNavigate("PARTNERS");
+                    }}
+                  >
+                    <Text style={styles.landingButtonText}>Tout voir</Text>
+                  </MotionPressable>
+                </View>
+                {marketplace.map((section) =>
+                  section.componentType === "PARTNER_HORIZONTAL_RAIL" ? (
+                    <ScrollView
+                      key={section.sectionId}
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={styles.chips}
+                    >
+                      {section.items.map((item) => (
+                        <View key={item.id} style={styles.showcaseRailItem}>
+                          {renderShowcase(item)}
+                        </View>
+                      ))}
+                    </ScrollView>
+                  ) : (
+                    <View key={section.sectionId} style={styles.section}>
+                      {section.items.map(renderShowcase)}
+                    </View>
+                  ),
+                )}
+              </View>
+            ) : null}
+            {rest.map(renderSection)}
+            {sections.length === 0 ? (
               <Text style={styles.freshness}>
                 {data?.message ??
                   "Les offres s’affichent à partir d’un snapshot publié et éligible."}{" "}
@@ -1076,7 +1056,13 @@ function MansaPlusJourney({ onNavigate, ...runtime }: MansaPlusProps) {
         }
       />
       {selectedItem === null ? null : (
-        <MansaPlusItemSheet item={selectedItem} onClose={() => setSelectedItem(null)} />
+        <MansaPlusItemSheet
+          item={selectedItem}
+          onClose={() => {
+            setSelectedItem(null);
+          }}
+          onNavigate={onNavigate}
+        />
       )}
     </>
   );
@@ -1129,7 +1115,8 @@ const styles = StyleSheet.create({
     padding: 12,
     backgroundColor: colors.surface,
   },
-  landingSectionTitle: { color: colors.textMuted, fontSize: 16, fontWeight: "600" },
+  productPanel: { gap: spacing.sm, paddingVertical: spacing.sm },
+  landingSectionTitle: { color: colors.text, fontSize: 18, fontWeight: "700" },
   productGrid: { flexDirection: "row", flexWrap: "wrap", rowGap: 7 },
   productColumn: { width: "25%" },
   productCell: { alignItems: "center", gap: 5, paddingHorizontal: 2, minHeight: 76 },
@@ -1138,8 +1125,6 @@ const styles = StyleSheet.create({
     height: 54,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 16,
-    backgroundColor: colors.surfaceRaised,
   },
   productLabel: {
     color: colors.text,
@@ -1175,7 +1160,7 @@ const styles = StyleSheet.create({
   },
   editorialArt: { width: "41%" },
   editorialCopy: { flex: 1, gap: 4 },
-  editorialKicker: { color: colors.accent, fontSize: 10, fontWeight: "800", letterSpacing: 1.15 },
+  editorialKicker: { color: colors.textMuted, fontSize: 12, fontWeight: "600" },
   editorialTitle: { color: colors.text, fontSize: 18, fontWeight: "800", letterSpacing: -0.5 },
   showcaseCard: {
     overflow: "hidden",
@@ -1186,7 +1171,13 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceRaised,
   },
   showcaseCopy: { padding: 9, gap: 5 },
-  showcaseTitleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  showcaseTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  showcaseRailItem: { width: 244 },
   showcaseTitle: {
     color: colors.text,
     flex: 1,
@@ -1252,9 +1243,9 @@ const styles = StyleSheet.create({
     minHeight: 38,
     paddingHorizontal: spacing.md,
   },
-  chipSelected: { backgroundColor: plusTheme.glow, borderColor: plusTheme.accent },
+  chipSelected: { backgroundColor: colors.text, borderColor: colors.text },
   chipText: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" },
-  chipTextSelected: { color: colors.text },
+  chipTextSelected: { color: colors.background },
   bannerRail: { gap: spacing.md },
   promotionSetting: { alignItems: "center", flexDirection: "row", gap: spacing.md },
   promotionCopy: { flex: 1 },
@@ -1301,7 +1292,7 @@ const styles = StyleSheet.create({
     minHeight: 12,
   },
   pageDot: { backgroundColor: colors.border, borderRadius: radius.pill, height: 5, width: 5 },
-  pageDotActive: { backgroundColor: plusTheme.accent, width: 16 },
+  pageDotActive: { backgroundColor: colors.text, width: 16 },
   pageTarget: { alignItems: "center", justifyContent: "center", minHeight: 44, minWidth: 44 },
   freshness: { color: colors.textMuted, fontSize: typography.caption, textAlign: "center" },
   sheetBackdrop: { backgroundColor: colors.scrim, flex: 1, justifyContent: "flex-end" },

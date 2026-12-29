@@ -12,7 +12,9 @@ import { PlusEditorialImage } from "../components/PlusEditorialImage";
 import { DateField } from "../components/DateField";
 import { PlusChoiceField } from "../components/PlusChoiceField";
 import { ClientMotionFrame } from "../components/ClientMotionFrame";
+import { MansaPlusEventsScreen } from "./MansaPlusEventsScreen";
 import { normalizePlusQuery, plusFieldChoices, plusPreview } from "../utils/mansa-plus-preview";
+import { activePlusSections, composePlusHome } from "../utils/mansa-plus-live-content";
 import { mansaPlusLabels } from "../utils/mansa-plus-labels";
 import { MansaIcon, type MansaIconName } from "../components/MansaIcon";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
@@ -331,17 +333,27 @@ const travelHelp: Partial<Record<MansaPlusDestination, readonly (readonly [strin
   ],
 };
 
-export function MansaPlusJourneyScreen({
+type MansaPlusJourneyProps = ClientRuntime & {
+  destination: MansaPlusDestination;
+  onBack: () => void;
+  onBrowse: (destination: MansaPlusDestination) => void;
+};
+
+export function MansaPlusJourneyScreen(props: MansaPlusJourneyProps) {
+  return props.destination === "EVENTS" ? (
+    <MansaPlusEventsScreen {...props} />
+  ) : (
+    <MansaPlusGenericJourneyScreen {...props} />
+  );
+}
+
+function MansaPlusGenericJourneyScreen({
   destination,
   onBack,
   onBrowse,
   session,
   connectionState,
-}: {
-  destination: MansaPlusDestination;
-  onBack: () => void;
-  onBrowse: (destination: MansaPlusDestination) => void;
-} & ClientRuntime) {
+}: MansaPlusJourneyProps) {
   const journey = journeys[destination];
   const [selectedTab, setSelectedTab] = useState(0);
   const journeyScroll = useRef<ScrollView>(null);
@@ -349,6 +361,7 @@ export function MansaPlusJourneyScreen({
   const [values, setValues] = useState<Record<string, string>>({});
   const [review, setReview] = useState(false);
   const [offers, setOffers] = useState<MansaPlusItem[]>([]);
+  const [activeDestinations, setActiveDestinations] = useState<MansaPlusDestination[]>([]);
   const [publishedImage, setPublishedImage] = useState<string | undefined>();
   const [catalogueState, setCatalogueState] = useState<"loading" | "ready" | "unavailable">(
     "loading",
@@ -358,6 +371,7 @@ export function MansaPlusJourneyScreen({
   useEffect(() => {
     let active = true;
     setOffers([]);
+    setActiveDestinations([]);
     setPublishedImage(undefined);
     if (session === null || connectionState !== "online") {
       setCatalogueState("unavailable");
@@ -367,19 +381,20 @@ export function MansaPlusJourneyScreen({
     void getMansaPlusRuntime(session).then(
       (runtime) => {
         if (!active) return;
-        const sections = runtime.snapshot?.sections ?? [];
+        const sections = activePlusSections(runtime);
+        const home = composePlusHome(sections, false);
+        setActiveDestinations(
+          (home.productSection?.items ?? []).flatMap((item) =>
+            item.destination ? [item.destination] : [],
+          ),
+        );
         setPublishedImage(
           sections
             .flatMap((section) => section.items)
             .find((item) => item.destination === destination && item.imageUrl)?.imageUrl,
         );
         setOffers(
-          sections
-            .filter((section) =>
-              ["PARTNER_GRID", "PARTNER_HORIZONTAL_RAIL", "REWARD_OFFER_CARD"].includes(
-                section.componentType,
-              ),
-            )
+          home.marketplace
             .flatMap((section) => section.items)
             .filter(
               (item, index, list) =>
@@ -387,7 +402,7 @@ export function MansaPlusJourneyScreen({
                 list.findIndex((candidate) => candidate.id === item.id) === index,
             ),
         );
-        setCatalogueState(runtime.state === "UNAVAILABLE" ? "unavailable" : "ready");
+        setCatalogueState(runtime.state !== "READY" ? "unavailable" : "ready");
       },
       () => {
         if (active) setCatalogueState("unavailable");
@@ -416,11 +431,12 @@ export function MansaPlusJourneyScreen({
   const previewKey = normalizePlusQuery(
     values["Rechercher une offre"] ?? values["Rechercher une marque"] ?? "",
   );
-  const previewEntries = (plusPreview[destination] ?? []).filter(
+  const previewEntries = (
+    destination === "PARTNERS" ? [] : (plusPreview[destination] ?? [])
+  ).filter(
     ([title, detail], index) =>
       normalizePlusQuery(`${title} ${detail}`).includes(previewKey) &&
-      (destination !== "FLIGHTS" || (selectedTab === 0 ? index === 0 : index > 0)) &&
-      (destination !== "PARTNERS" || activeTab !== "Exclusivités" || index === 1),
+      (destination !== "FLIGHTS" || (selectedTab === 0 ? index === 0 : index > 0)),
   );
   const personalTitle = activeTab === "Avantages" ? "Vos avantages" : activeTab;
   const personalDescription =
@@ -626,7 +642,9 @@ export function MansaPlusJourneyScreen({
                     <>
                       <MotionPressable
                         accessibilityRole="button"
-                        onPress={() => setReview((value) => !value)}
+                        onPress={() => {
+                          setReview((value) => !value);
+                        }}
                         style={styles.reviewButton}
                       >
                         <Text style={styles.reviewLabel}>
@@ -660,33 +678,38 @@ export function MansaPlusJourneyScreen({
               destination !== "FAST_TRACK" ? (
                 <PlusEditorialImage destination={destination} imageUrl={publishedImage} />
               ) : null}
-              {destination === "PARTNERS" ? (
+              {destination === "PARTNERS" &&
+              discoveryDestinations.some((next) => activeDestinations.includes(next)) ? (
                 <View style={styles.section}>
                   <Text accessibilityRole="header" style={styles.sectionTitle}>
                     Explorer les univers
                   </Text>
                   <View style={styles.marketGrid}>
-                    {discoveryDestinations.map((next) => {
-                      const info = journeys[next];
-                      if (!info) return null;
-                      return (
-                        <MotionPressable
-                          key={next}
-                          accessibilityRole="button"
-                          onPress={() => onBrowse(next)}
-                          style={styles.marketTile}
-                          containerStyle={styles.marketCell}
-                        >
-                          <PlusEditorialImage destination={next} compact />
-                          <View style={styles.marketTileCopy}>
-                            <Text numberOfLines={2} style={styles.marketTileTitle}>
-                              {info.title}
-                            </Text>
-                            <MansaIcon name="chevronRight" color={colors.textMuted} size={16} />
-                          </View>
-                        </MotionPressable>
-                      );
-                    })}
+                    {discoveryDestinations
+                      .filter((next) => activeDestinations.includes(next))
+                      .map((next) => {
+                        const info = journeys[next];
+                        if (!info) return null;
+                        return (
+                          <MotionPressable
+                            key={next}
+                            accessibilityRole="button"
+                            onPress={() => {
+                              onBrowse(next);
+                            }}
+                            style={styles.marketTile}
+                            containerStyle={styles.marketCell}
+                          >
+                            <PlusEditorialImage destination={next} compact />
+                            <View style={styles.marketTileCopy}>
+                              <Text numberOfLines={2} style={styles.marketTileTitle}>
+                                {info.title}
+                              </Text>
+                              <MansaIcon name="chevronRight" color={colors.textMuted} size={16} />
+                            </View>
+                          </MotionPressable>
+                        );
+                      })}
                   </View>
                 </View>
               ) : null}
@@ -711,9 +734,9 @@ export function MansaPlusJourneyScreen({
                         key={title}
                         accessibilityRole="button"
                         accessibilityState={{ expanded: expandedOffer === title }}
-                        onPress={() =>
-                          setExpandedOffer((current) => (current === title ? null : title))
-                        }
+                        onPress={() => {
+                          setExpandedOffer((current) => (current === title ? null : title));
+                        }}
                         style={styles.offer}
                       >
                         {destination === "ESIM" ||
@@ -743,13 +766,15 @@ export function MansaPlusJourneyScreen({
                     key={item.id}
                     accessibilityRole="button"
                     accessibilityState={{ expanded: expandedOffer === item.id }}
-                    onPress={() =>
-                      setExpandedOffer((value) => (value === item.id ? null : item.id))
-                    }
+                    onPress={() => {
+                      setExpandedOffer((value) => (value === item.id ? null : item.id));
+                    }}
                     style={styles.offer}
                   >
                     <PlusEditorialImage
-                      destination={item.destination ?? destination}
+                      destination={
+                        destination === "PARTNERS" ? undefined : (item.destination ?? destination)
+                      }
                       imageUrl={item.imageUrl}
                     />
                     <View style={styles.previewLine}>
@@ -777,9 +802,9 @@ export function MansaPlusJourneyScreen({
                       key={question}
                       accessibilityRole="button"
                       accessibilityState={{ expanded: expandedHelp === question }}
-                      onPress={() =>
-                        setExpandedHelp((value) => (value === question ? null : question))
-                      }
+                      onPress={() => {
+                        setExpandedHelp((value) => (value === question ? null : question));
+                      }}
                       style={styles.offer}
                     >
                       <View style={styles.previewLine}>
