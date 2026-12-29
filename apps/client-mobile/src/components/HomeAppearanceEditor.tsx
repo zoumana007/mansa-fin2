@@ -9,7 +9,8 @@ import {
   saveHomeAppearance,
 } from "../services/home-appearance-device";
 import {
-  defaultHomeAppearance,
+  homeAppearancePresets,
+  homeAppearancePresetIds,
   homePhotoTreatments,
   type HomeAppearance,
 } from "../theme/home-appearance";
@@ -103,19 +104,15 @@ export function HomeAppearanceEditor({
           <Text style={styles.balance}>••••••</Text>
         </View>
         <View accessibilityRole="radiogroup" style={styles.choices}>
-          {(
-            [
-              ["obsidian", "Obsidienne classique"],
-              ["sahel", "Sahel"],
-            ] as const
-          ).map(([kind, label]) => (
+          {homeAppearancePresetIds.map((kind) => (
             <Choice
               key={kind}
-              label={label}
+              label={homeAppearancePresets[kind].label}
+              swatch={homeAppearancePresets[kind].swatch}
               selected={draft.kind === kind}
               disabled={busy}
               onPress={() => {
-                setDraft(kind === "obsidian" ? defaultHomeAppearance : { kind });
+                setDraft({ kind });
               }}
             />
           ))}
@@ -216,11 +213,13 @@ export function HomeAppearanceEditor({
 
 function Choice({
   label,
+  swatch,
   selected,
   disabled,
   onPress,
 }: {
   label: string;
+  swatch?: string;
   selected: boolean;
   disabled: boolean;
   onPress: () => void;
@@ -234,6 +233,9 @@ function Choice({
       onPress={onPress}
       style={[styles.choice, selected ? styles.selected : null]}
     >
+      {swatch ? (
+        <View accessible={false} style={[styles.swatch, { backgroundColor: swatch }]} />
+      ) : null}
       <Text style={styles.label}>
         {label}
         {selected ? " ✓" : ""}
@@ -263,10 +265,14 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     borderRadius: radius.pill,
     borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
     justifyContent: "center",
     minHeight: 44,
     paddingHorizontal: spacing.md,
   },
+  swatch: { width: 18, height: 18, borderRadius: 9, borderWidth: 1, borderColor: colors.border },
   selected: {
     backgroundColor: clientSpaceThemes.home.glow,
     borderColor: clientSpaceThemes.home.accent,

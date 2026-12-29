@@ -6,10 +6,60 @@ export interface HomePhotoFraming {
   y: number;
   treatment: HomePhotoTreatment;
 }
+/** All built-in color presets are available without a paid entitlement. Keep base surfaces and accents separate. */
+export const homeAppearancePresets = {
+  obsidian: {
+    label: "Obsidienne classique",
+    swatch: "#101216",
+    backdrop: "#101216",
+    financeBackdrop: "#13181B",
+  },
+  graphite: {
+    label: "Graphite",
+    swatch: "#30353D",
+    backdrop: "#22272E",
+    financeBackdrop: "#22272E",
+  },
+  sahel: { label: "Sahel", swatch: "#927656", backdrop: "#322419", financeBackdrop: "#392F28" },
+  ocean: { label: "Océan", swatch: "#315877", backdrop: "#172A3A", financeBackdrop: "#172A3A" },
+  jade: { label: "Jade", swatch: "#3B685B", backdrop: "#1B332D", financeBackdrop: "#1B332D" },
+  lavender: {
+    label: "Lavande",
+    swatch: "#74648E",
+    backdrop: "#2B253B",
+    financeBackdrop: "#2B253B",
+  },
+  burgundy: {
+    label: "Bordeaux",
+    swatch: "#754453",
+    backdrop: "#371F29",
+    financeBackdrop: "#371F29",
+  },
+  terracotta: {
+    label: "Terracotta",
+    swatch: "#A66A51",
+    backdrop: "#3B2822",
+    financeBackdrop: "#3B2822",
+  },
+  mineral_blue: {
+    label: "Bleu minéral",
+    swatch: "#546C83",
+    backdrop: "#243645",
+    financeBackdrop: "#243645",
+  },
+} as const;
+
+export type HomeAppearancePreset = keyof typeof homeAppearancePresets;
+export const homeAppearancePresetIds = Object.keys(homeAppearancePresets) as HomeAppearancePreset[];
+
+function isHomeAppearancePreset(value: unknown): value is HomeAppearancePreset {
+  return typeof value === "string" && Object.hasOwn(homeAppearancePresets, value);
+}
+
 export type HomeAppearance =
-  { kind: "obsidian" | "sahel" } | ({ kind: "photo"; uri: string } & HomePhotoFraming);
+  { kind: HomeAppearancePreset } | ({ kind: "photo"; uri: string } & HomePhotoFraming);
 export type StoredHomeAppearance =
-  { kind: "obsidian" | "sahel" } | ({ kind: "photo"; file: string } & HomePhotoFraming);
+  { kind: HomeAppearancePreset } | ({ kind: "photo"; file: string } & HomePhotoFraming);
 export const defaultHomeAppearance: HomeAppearance = { kind: "obsidian" };
 export const defaultHomeFraming: HomePhotoFraming = { zoom: 1, x: 0, y: 0, treatment: "natural" };
 export const homePhotoName = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(?:jpg|png)$/;
@@ -31,7 +81,7 @@ export function parseHomeAppearance(raw: string | null): StoredHomeAppearance {
     !("kind" in value)
   )
     return { kind: "obsidian" };
-  if (value.kind === "sahel") return { kind: "sahel" };
+  if (isHomeAppearancePreset(value.kind)) return { kind: value.kind };
   if (
     value.kind === "photo" &&
     "file" in value &&

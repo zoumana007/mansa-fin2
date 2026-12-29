@@ -14,7 +14,12 @@ import {
   pickHomePhoto,
   saveHomeAppearance,
 } from "../services/home-appearance-device";
-import { defaultHomeAppearance, type HomeAppearance } from "../theme/home-appearance";
+import {
+  defaultHomeAppearance,
+  homeAppearancePresetIds,
+  homeAppearancePresets,
+  type HomeAppearance,
+} from "../theme/home-appearance";
 import { GlassActionButton, GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 import { ClientMotionFrame } from "../components/ClientMotionFrame";
 import type { ClientRuntime } from "../api/client-session";
@@ -420,7 +425,7 @@ function FinanceOverview({
       active = false;
     };
   }, [appearanceScope]);
-  const applyAppearance = async (choice: "obsidian" | "sahel" | "photo") => {
+  const applyAppearance = async (choice: HomeAppearance["kind"]) => {
     if (appearanceScope === null || savingAppearance) return;
     setSavingAppearance(true);
     setAppearanceError(null);
@@ -528,7 +533,12 @@ function FinanceOverview({
 
   return (
     <View
-      style={[styles.financeBackdrop, appearance.kind === "sahel" ? styles.financeCoverWarm : null]}
+      style={[
+        styles.financeBackdrop,
+        appearance.kind === "photo"
+          ? null
+          : { backgroundColor: homeAppearancePresets[appearance.kind].financeBackdrop },
+      ]}
     >
       {appearance.kind === "photo" ? (
         <>
@@ -628,23 +638,41 @@ function FinanceOverview({
           </View>
         </View>
         {editAppearance ? (
-          <View style={styles.financeCoverOptions}>
-            {(
-              [
-                ["obsidian", "Graphite"],
-                ["sahel", "Sable"],
-                ["photo", "Importer une photo"],
-              ] as const
-            ).map(([id, label]) => (
+          <View accessibilityRole="radiogroup" style={styles.financeCoverOptions}>
+            {[
+              ...homeAppearancePresetIds.map((id) => ({
+                id,
+                label: homeAppearancePresets[id].label,
+                swatch: homeAppearancePresets[id].swatch,
+              })),
+              { id: "photo" as const, label: "Importer une photo", swatch: null },
+            ].map(({ id, label, swatch }) => (
               <MotionPressable
                 key={id}
-                accessibilityRole="button"
+                accessibilityRole="radio"
                 accessibilityState={{ selected: appearance.kind === id }}
                 disabled={savingAppearance}
                 onPress={() => void applyAppearance(id)}
-                style={styles.balanceAction}
+                style={[
+                  styles.financeCoverChoice,
+                  appearance.kind === id ? styles.financeCoverChoiceSelected : null,
+                ]}
               >
-                <Text style={styles.balanceActionText}>{label}</Text>
+                {swatch === null ? null : (
+                  <View
+                    accessible={false}
+                    style={[styles.financeCoverSwatch, { backgroundColor: swatch }]}
+                  />
+                )}
+                <Text
+                  style={[
+                    styles.financeCoverLabel,
+                    appearance.kind === id ? styles.financeCoverLabelSelected : null,
+                  ]}
+                >
+                  {label}
+                  {appearance.kind === id ? " ✓" : ""}
+                </Text>
               </MotionPressable>
             ))}
           </View>
@@ -1047,8 +1075,28 @@ function FinanceAnalysisScreen({
 }
 const styles = StyleSheet.create({
   financeBackdrop: { flex: 1, backgroundColor: "#13181B" },
-  financeCoverWarm: { backgroundColor: "#392F28" },
+  financeCoverSwatch: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
   financeCoverShade: { backgroundColor: "rgba(10,12,16,0.54)" },
+  financeCoverChoice: {
+    minHeight: 44,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.sm,
+    backgroundColor: colors.surface,
+  },
+  financeCoverChoiceSelected: { borderColor: financeTheme.accent },
+  financeCoverLabel: { color: colors.text, fontSize: typography.caption, fontWeight: "600" },
+  financeCoverLabelSelected: { color: financeTheme.accent },
   financeCoverOptions: {
     flexDirection: "row",
     flexWrap: "wrap",
